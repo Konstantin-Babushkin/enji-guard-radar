@@ -221,6 +221,25 @@ def pack_items(items: Sequence[str], header_units: int, max_chars: int) -> list[
     return chunks
 
 
+def pack_with_part_suffix(
+    items: Sequence[str], header_units: int, max_chars: int
+) -> list[list[int]]:
+    """`pack_items`, leaving room in the header for the " (k/n)" suffix a split adds.
+
+    More chunks widen the suffix, so repack until the chunk count stops growing.
+    """
+    chunks = pack_items(items, header_units, max_chars)
+    if len(chunks) <= 1:
+        return chunks
+    count = len(chunks)
+    while True:
+        reserve = telegram_length(f" ({count}/{count})")
+        chunks = pack_items(items, header_units + reserve, max_chars)
+        if len(chunks) <= count:
+            return chunks
+        count = len(chunks)
+
+
 _PRIORITY_RANK = {"p1": 0, "p2": 1, "p3": 2}
 
 
@@ -294,16 +313,7 @@ def _summary_messages(
     total = len({line.project_id for line in lines})
     items = [line.text for line in lines]
     head_units = telegram_length(summary_header(total, 1, 1, language=language))
-    chunks = pack_items(items, head_units, max_chars)
-    if len(chunks) > 1:
-        # Reserve room for the " (k/n)" suffix; more chunks widen it, so repack until stable.
-        count = len(chunks)
-        while True:
-            reserve = telegram_length(f" ({count}/{count})")
-            chunks = pack_items(items, head_units + reserve, max_chars)
-            if len(chunks) <= count:
-                break
-            count = len(chunks)
+    chunks = pack_with_part_suffix(items, head_units, max_chars)
     messages = []
     for number, indexes in enumerate(chunks, start=1):
         header = summary_header(total, number, len(chunks), language=language)

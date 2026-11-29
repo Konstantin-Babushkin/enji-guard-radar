@@ -22,7 +22,7 @@ from enji_guard_radar.messages import (
     clean_name,
     days_text,
     escape,
-    pack_items,
+    pack_with_part_suffix,
     telegram_length,
 )
 from enji_guard_radar.model import Alert, AlertKind, Audience, OutboundMessage
@@ -326,16 +326,7 @@ def render_digest(
         raise ValueError(message)
     body = _body(digest, language)
     head_units = telegram_length(_header(digest, 1, 1, language))
-    chunks = pack_items(body, head_units, max_chars) if body else [[]]
-    if len(chunks) > 1:
-        # Reserve room for the " (k/n)" suffix; more chunks widen it, so repack until stable.
-        count = len(chunks)
-        while True:
-            reserve = telegram_length(f" ({count}/{count})")
-            chunks = pack_items(body, head_units + reserve, max_chars)
-            if len(chunks) <= count:
-                break
-            count = len(chunks)
+    chunks = pack_with_part_suffix(body, head_units, max_chars) if body else [[]]
     messages = [
         OutboundMessage(
             text="\n".join(

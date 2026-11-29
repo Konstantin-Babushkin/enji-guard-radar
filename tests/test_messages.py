@@ -15,6 +15,7 @@ from enji_guard_radar.messages import (
     clean_name,
     marker,
     pack_items,
+    pack_with_part_suffix,
     project_high_line,
     render_alert,
     render_messages,
@@ -331,6 +332,29 @@ def test_pack_items_rejects_an_item_that_cannot_fit_with_the_header(
 ) -> None:
     with pytest.raises(ValueError, match=r"^a single summary item does not fit in max_chars$"):
         pack_items(items, header_units, max_chars)
+
+
+@pytest.mark.parametrize(
+    ("items", "header_units", "max_chars", "expected"),
+    [
+        ([], 10, 20, []),
+        (["aaa", "bbb"], 10, 20, [[0, 1]]),
+        (["a" * 7] * 3, 10, 32, [[0, 1], [2]]),
+        (["aaa", "bbb", "ccc"], 10, 20, [[0], [1], [2]]),
+    ],
+    ids=["empty", "fits-without-reserve", "split-keeps-count", "reserve-grows-count"],
+)
+def test_pack_with_part_suffix_reserves_room_for_the_part_numbers(
+    items: list[str], header_units: int, max_chars: int, expected: list[list[int]]
+) -> None:
+    assert pack_with_part_suffix(items, header_units, max_chars) == expected
+
+
+def test_pack_with_part_suffix_rejects_an_item_that_only_fails_with_the_reserve() -> None:
+    items = ["aaa", "bbb", "c" * 7]
+    assert pack_items(items, 10, 20) == [[0, 1], [2]]
+    with pytest.raises(ValueError, match=r"^a single summary item does not fit in max_chars$"):
+        pack_with_part_suffix(items, 10, 20)
 
 
 def test_group_message_never_shows_repo_or_audit() -> None:

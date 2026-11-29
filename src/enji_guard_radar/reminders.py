@@ -14,7 +14,7 @@ from enji_guard_radar.messages import (
     MIN_MAX_CHARS,
     TELEGRAM_MAX_CHARS,
     clean_name,
-    pack_items,
+    pack_with_part_suffix,
     project_groups,
     project_high_line,
     telegram_length,
@@ -114,16 +114,7 @@ def render_reminders(
     items = [project_high_line(group, language) for group in groups]
     total = len(groups)
     head_units = telegram_length(_title(1, 1, total, language))
-    chunks = pack_items(items, head_units, max_chars)
-    if len(chunks) > 1:
-        # Reserve room for the " (k/n)" suffix; more chunks widen it, so repack until stable.
-        count = len(chunks)
-        while True:
-            reserve = telegram_length(f" ({count}/{count})")
-            chunks = pack_items(items, head_units + reserve, max_chars)
-            if len(chunks) <= count:
-                break
-            count = len(chunks)
+    chunks = pack_with_part_suffix(items, head_units, max_chars)
     messages = []
     for number, indexes in enumerate(chunks, start=1):
         title = _title(number, len(chunks), total, language)
