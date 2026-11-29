@@ -3,12 +3,14 @@
 Severity: nice
 Effort: low
 <!-- Effort low = one focused change finishable in one run (a few files, existing patterns, no new decision, no operator action); high = anything else (a design choice or decision-log entry, several modules, infra or the container, an external account or an operator step). The filing agent sets both labels, never a human. -->
-Status: active
+Status: resolved
+Resolved in: 0228bee
 Date: 2026-11-28
 Source: cf watcher night pass 2026-11-28T17:27Z (code review)
 Related files:
 - src/enji_guard_radar/digest.py:329
 - src/enji_guard_radar/messages.py:297
+- src/enji_guard_radar/reminders.py (a third copy, found while fixing)
 
 ## Context
 `digest.py` and `messages.py` (`_summary_messages`) each carry the same block: pack items, and if there is more than
