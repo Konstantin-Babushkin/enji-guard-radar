@@ -20,11 +20,15 @@ if TYPE_CHECKING:
 
 
 class GuardFailure(StrEnum):
-    """Why a Guard call failed: login problem, Guard or network trouble, or a bad answer."""
+    """Why a poll failed: login problem, Guard or network trouble, a bad answer, or a radar crash.
+
+    CRASH is never raised by a Guard call; it marks a run that raised inside the radar itself.
+    """
 
     AUTH = "auth"
     UNAVAILABLE = "unavailable"
     DATA = "data"
+    CRASH = "crash"
 
 
 class GuardCallError(Exception):

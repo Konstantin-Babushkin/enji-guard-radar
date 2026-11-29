@@ -33,7 +33,7 @@ RESOLVED_LIMIT = 200
 
 # (project_id, repo_id, action_key): one audit type of one repo.
 SeriesKey = tuple[str, str, str]
-FailureCause = Literal["auth", "unavailable", "data"]
+FailureCause = Literal["auth", "unavailable", "data", "crash"]
 DigestOutcome = Literal["sent", "skipped"]
 
 

@@ -139,9 +139,10 @@ def ops_message(
     if isinstance(action, Recovered):
         recovered = text(language, "ops.recovered", since=_utc_text(action.since))
         return OutboundMessage(text=escape(recovered), audience=Audience.OPS)
+    headline = "ops.outage_crash" if action.cause is GuardFailure.CRASH else "ops.outage"
     outage = text(
         language,
-        "ops.outage",
+        headline,
         reason=_reason_text(action, language),
         since=_utc_text(action.since),
         failures=counted(language, "noun.failed_poll", action.failures),
@@ -155,6 +156,8 @@ def _reason_text(action: Outage, language: Language) -> str:
         return text(language, f"ops.reason.{key}", command=AUTH_COMMAND)
     if action.cause is GuardFailure.UNAVAILABLE:
         return text(language, "ops.reason.unavailable")
+    if action.cause is GuardFailure.CRASH:
+        return text(language, "ops.reason.crash")
     return text(language, "ops.reason.data")
 
 
@@ -167,4 +170,6 @@ def _cause_value(cause: GuardFailure) -> FailureCause:
         return "auth"
     if cause is GuardFailure.UNAVAILABLE:
         return "unavailable"
+    if cause is GuardFailure.CRASH:
+        return "crash"
     return "data"

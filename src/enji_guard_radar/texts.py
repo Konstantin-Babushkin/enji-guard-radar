@@ -114,6 +114,11 @@ _EN: dict[str, Entry] = {
     ),
     "ops.reason.unavailable": "Guard is unreachable or failing",
     "ops.reason.data": "Guard answered with data the radar does not accept; check the radar log",
+    "ops.outage_crash": (
+        "Guard radar is failing: {reason}. Failing since {since} UTC ({failures} in a row). "
+        "The radar keeps polling and reports here once when it recovers."
+    ),
+    "ops.reason.crash": "the radar crashed while polling; check the radar log",
     "ops.reason.auth_fallback": "Guard login problem: run `{command}`",
     "ops.reason.not_authenticated": "Guard login missing or unreadable: run `{command}`",
     "ops.reason.auth_expired": "Guard login expired or revoked: run `{command}`",
@@ -237,6 +242,11 @@ _RU: dict[str, Entry] = {
     ),
     "ops.reason.unavailable": "Guard недоступен или сбоит",
     "ops.reason.data": "Guard ответил данными, которые радар не принимает; посмотрите лог радара",
+    "ops.outage_crash": (
+        "Guard radar сбоит: {reason}. Сбои с {since} UTC ({failures} подряд). "
+        "Радар продолжает опрос и один раз сообщит здесь, когда всё заработает."
+    ),
+    "ops.reason.crash": "радар упал во время опроса; посмотрите лог радара",
     "ops.reason.auth_fallback": "проблема со входом в Guard: выполните `{command}`",
     "ops.reason.not_authenticated": (
         "вход в Guard не найден или не читается: выполните `{command}`"

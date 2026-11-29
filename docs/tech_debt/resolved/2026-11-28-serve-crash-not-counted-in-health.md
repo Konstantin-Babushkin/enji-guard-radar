@@ -3,7 +3,8 @@
 Severity: must
 Effort: low
 <!-- Effort low = one focused change finishable in one run (a few files, existing patterns, no new decision, no operator action); high = anything else (a design choice or decision-log entry, several modules, infra or the container, an external account or an operator step). The filing agent sets both labels, never a human. -->
-Status: active
+Status: resolved
+Resolved in: T-0225 (the squash commit of this change; its sha is not known before it is made)
 Date: 2026-11-28
 Source: cf watcher night pass 2026-11-28T17:27Z (code review)
 Related files:

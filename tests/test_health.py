@@ -47,6 +47,7 @@ from enji_guard_radar.secret_guard import find_secret
 T0 = datetime(2026, 11, 16, 0, 0, tzinfo=UTC)
 PROJECT = GuardProject(id="p1", name="Project One")
 FAIL = PollFailed(cause=GuardFailure.UNAVAILABLE)
+CRASH = PollFailed(cause=GuardFailure.CRASH)
 OK = PollOk()
 LISTING = ListingOk(projects=(PROJECT,))
 
@@ -284,6 +285,26 @@ def test_sequence_property_one_outage_and_one_recovery_per_streak(k: int, length
         assert recoveries == recovered
 
 
+def test_crashed_runs_count_as_failed_polls_and_alert_after_k() -> None:
+    health, actions = run([CRASH, CRASH], k=3)
+    assert actions == [NoOpsAction(), NoOpsAction()]
+    assert health.consecutive_failures == 2
+    assert health.first_failure_at == at(0)
+    assert health.last_failure_cause == "crash"
+
+    health, actions = run([CRASH, CRASH, CRASH, CRASH], k=3)
+    assert actions[2] == Outage(GuardFailure.CRASH, None, at(0), 3)
+    assert actions[3] == NoOpsAction()
+    assert health.outage_reported_at is not None
+
+
+def test_good_poll_after_a_reported_crash_outage_sends_one_recovery() -> None:
+    health, actions = run([CRASH, CRASH, CRASH, OK])
+    assert actions[3] == Recovered(since=at(0))
+    assert health.consecutive_failures == 0
+    assert health.last_failure_cause is None
+
+
 # ---- ops_message -----------------------------------------------------------------------------
 
 
@@ -314,6 +335,13 @@ def test_unavailable_and_data_outage_texts_never_ask_for_reauth() -> None:
     assert "check the radar log" in ops_message(outage(GuardFailure.DATA)).text
 
 
+def test_crash_outage_text_blames_the_radar_and_points_to_its_log() -> None:
+    text = ops_message(outage(GuardFailure.CRASH)).text
+    assert "the radar crashed while polling; check the radar log" in text
+    assert "auth" not in text
+    assert "3 failed polls in a row" in text
+
+
 def test_recovery_text_names_the_outage_start_and_no_count() -> None:
     message = ops_message(Recovered(since=T0))
     assert message.text == (
@@ -326,7 +354,11 @@ def test_ops_texts_carry_no_url_token_or_secret() -> None:
     secrets = (FAKE_ACCESS_TOKEN, FAKE_REFRESH_TOKEN, ROTATED_ACCESS_TOKEN, ROTATED_REFRESH_TOKEN)
     actions: list[Outage | Recovered] = [Recovered(since=T0)]
     actions += [outage(GuardFailure.AUTH, kind) for kind in AuthFailureKind]
-    actions += [outage(GuardFailure.UNAVAILABLE), outage(GuardFailure.DATA)]
+    actions += [
+        outage(GuardFailure.UNAVAILABLE),
+        outage(GuardFailure.DATA),
+        outage(GuardFailure.CRASH),
+    ]
     for action in actions:
         text = ops_message(action).text
         assert "http" not in text.lower()
