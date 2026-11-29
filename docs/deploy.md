@@ -258,6 +258,8 @@ How it behaves:
 
 ### Sheet template
 
+Importable CSV files for both tabs are in `config/sheet-template/` (see its README). The blocks below show the same layout inline.
+
 Paste each block into cell A1 of its tab (Google Sheets splits CSV text into columns with
 Data, then Split text to columns) or import it with File, Import. The header row is exact; the
 first row of a tab is always the header.

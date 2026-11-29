@@ -1,0 +1,2 @@
+project_id,name,mode,high_priority_audit_types,stale_after_days,high_aged_after_days,reminder_every_days,tooling_window_days,ai_readiness_below,tests_below
+00000000-0000-4000-8000-000000000001,Example project (replace the id with a Guard project id),active,,,,,,,
