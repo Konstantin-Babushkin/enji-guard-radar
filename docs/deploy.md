@@ -528,6 +528,12 @@ alert being sent; nothing from Guard is stored.
 7. In the private test chat check that the 3-space indent of the Claude line survives.
    ASSUMPTION (D-10): Telegram keeps leading spaces. If it does not, drop the indent in the
    `alert.triage_line` entry of the message catalog (`src/enji_guard_radar/texts.py`).
+With Docker Compose the image already carries the `claude` binary (`/usr/local/bin/claude`, the
+version pinned by `CLAUDE_CLI_VERSION` in the `Dockerfile`). Put the token in `./.env`, set
+`triage.enabled: true` in `config/radar.yaml`, then `docker compose build && docker compose up -d`.
+Run steps 4 and 5 with `docker compose run --rm radar` in front and `/config/radar.yaml`, `/state`
+and `/run/radar.env` as the paths.
+
 8. Turn it off with `triage.enabled: false`. The next run makes no Claude call and the alerts
    are the same without the extra line.
 

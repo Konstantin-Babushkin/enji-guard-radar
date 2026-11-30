@@ -15,6 +15,17 @@ COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 RUN uv sync --frozen --no-dev --no-editable
 
+# Claude CLI stage, for triage (docs/deploy.md, "Triage"). The native installer drops one
+# self-contained binary; only that binary is copied on. The version matches docs/triage-notes.md
+# (OBSERVED there: no HOME needed, so the home-less radar user can run it).
+FROM python:3.12-slim-bookworm AS claude
+ARG CLAUDE_CLI_VERSION=2.1.325
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL https://claude.ai/install.sh | bash -s "$CLAUDE_CLI_VERSION" \
+ && cp "$(readlink -f /root/.local/bin/claude)" /claude
+
 # Final stage: only the virtualenv, as a non-root user. The installed entry point runs directly
 # (exec form, so SIGTERM reaches the radar); no uv, no resolver, no network access at run time.
 FROM python:3.12-slim-bookworm
@@ -23,6 +34,7 @@ RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin rada
  && chown 10001:10001 /state \
  && chmod 0700 /state
 COPY --from=build /app/.venv /app/.venv
+COPY --from=claude /claude /usr/local/bin/claude
 # Log lines and the run summary must reach `docker logs` at once.
 ENV PYTHONUNBUFFERED=1
 USER 10001:10001
