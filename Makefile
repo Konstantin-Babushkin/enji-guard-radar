@@ -1,9 +1,12 @@
-.PHONY: install verify test lint typecheck check-markers fmt debt.list
+.PHONY: install verify e2e test lint typecheck check-markers fmt debt.list
 
 install:
 	uv sync
 
 verify: lint typecheck check-markers test
+
+e2e: ## offline Compose stack: up --wait, assert the dry-run output, always down -v
+	./scripts/e2e.sh
 
 test:
 	uv run pytest
