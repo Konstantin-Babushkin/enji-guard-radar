@@ -151,6 +151,23 @@ docker compose -f compose.yaml -f compose.cf.yaml -p <unique> down -v --rmi loca
 `down -v` removes the container, network and state volume; `--rmi local` also removes the image
 built for the project. Needs Docker Compose v2.24 or newer (`!reset` / `!override`).
 
+### `make e2e`
+
+`make e2e` (`scripts/e2e.sh`) runs the three commands above for you under a unique project name
+(`radar-e2e-<epoch>-<pid>`), so concurrent runs never collide. It then reads the service log and
+checks that the offline run polled the `fixtures/guard` replay and printed the dry-run report
+instead of sending: the `DRY RUN` header, the simulated Guard outage line, the fixture `summary:`
+and `poll cost:` lines, and the ready-file and `exit=0` lines. Dates and ages are not checked.
+
+`up --wait` may take `E2E_WAIT_TIMEOUT` seconds (default 300), e.g. `E2E_WAIT_TIMEOUT=120 make e2e`.
+If the stack does not become healthy in time, or an expected line is missing, the target prints
+`compose ps` and the radar logs to stderr and exits non-zero. `down -v --rmi local` always runs
+afterwards, also on failure or Ctrl-C, so `docker compose ls -a` shows no leftover project.
+
+It needs the Docker socket and Compose v2.24+. It needs no `.env`, no secret and no network at run
+time, but the image build still needs the base images and the package index reachable or cached.
+It is not part of `make verify`.
+
 ## Install (no Docker)
 
 The rest of this runbook is the systemd/cron path for hosts without Docker. It uses

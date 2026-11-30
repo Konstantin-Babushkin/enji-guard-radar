@@ -12,6 +12,7 @@ Status: design stage — see `docs/design/v0.md`.
 ```
 make install   # uv sync
 make verify    # lint + format + mypy + markers + tests
+make e2e       # offline Compose stack: needs Docker, see docs/deploy.md
 ```
 
 Developed with code-factory. Agents: start at `AGENTS.md`.
