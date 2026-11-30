@@ -166,7 +166,7 @@ def test_crash_without_an_ops_chat_still_counts(
 
 
 def test_a_run_that_already_counted_a_failed_poll_is_not_counted_twice(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     broken = tmp_path / "broken"
     shutil.copytree(FIXTURES, broken)
@@ -179,12 +179,13 @@ def test_a_run_that_already_counted_a_failed_poll_is_not_counted_twice(
     deps = replace(deps_for(tmp_path / "state", OpsChat()), guard=FixtureGuardTools(broken))
     monkeypatch.setattr(pipeline, "_send_ops_action", _raising_ops_send)
 
-    with pytest.raises(RuntimeError, match=RENDER_BUG):
+    with caplog.at_level(logging.INFO), pytest.raises(RuntimeError, match=RENDER_BUG):
         run_once(deps)
 
     health = health_in(tmp_path / "state")
     assert health.consecutive_failures == 1
     assert health.last_failure_cause == "unavailable"
+    assert "crashed run not counted again: the run already counted a failed poll" in caplog.text
 
 
 def _raising_ops_send(*args: object, **kwargs: object) -> tuple[State, int]:
