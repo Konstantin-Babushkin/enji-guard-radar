@@ -42,3 +42,11 @@ projects:
 # Polls at 00:00, 03:00, 06:00, ... UTC (docs/deploy.md, Docker Compose).
 schedule:
   every_minutes: 180
+
+# Triage on (operator, 2026-11-30): the image ships the claude CLI (PR #84); the token is in .env.
+triage:
+  enabled: true
+# Settings sheet on (operator, 2026-11-30). The service account key is in .env.
+sheet:
+  enabled: true
+  spreadsheet_id: 1x5d7IDUFxWUgcOKaKBlJxuRord_v_PaqLD6nPfUO6EA
