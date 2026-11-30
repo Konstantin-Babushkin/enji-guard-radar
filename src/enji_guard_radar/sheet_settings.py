@@ -13,7 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from enji_guard_radar.config import RadarConfig
+from enji_guard_radar.config import RETIRED_SECTION, RadarConfig
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +45,6 @@ GLOBAL_SECTIONS = (
     "digest",
     "reminders",
     "scores",
-    "recurring",
     "tooling_gaps",
 )
 # Keys whose cell holds a comma-separated list; every other value is a number or a word.
@@ -262,6 +261,9 @@ def _read_globals(grid: tuple[tuple[str, ...], ...], overlay: _Overlay) -> None:
     first_seen: dict[str, int] = {}
     for row in rows:
         key = row.cells.get("key", "")
+        if key.split(".")[0] == RETIRED_SECTION:
+            logger.warning("sheet globals row %d: %s was removed and is ignored", row.number, key)
+            continue
         if key not in allowed:
             reason = "key is empty" if not key else "unknown key or a key the sheet may not set"
             overlay.problems.append(SheetProblem(GLOBALS_TAB, row.number, "key", reason))

@@ -51,8 +51,6 @@ REMINDER_DAYS_MIN = 1
 REMINDER_DAYS_MAX = 90
 SCORE_MIN = 0
 SCORE_MAX = 100
-RECURRING_AFTER_MIN = 2
-RECURRING_AFTER_MAX = 20
 TOOLING_WINDOW_MIN = 7
 TOOLING_WINDOW_MAX = 365
 SCHEDULE_MINUTES_MIN = 1
@@ -78,6 +76,8 @@ DEFAULT_TOOLING_AUDIT_TYPES = (
 AUDIT_TYPE_PATTERN = re.compile(r"audit\.[a-z0-9-]+")
 LEGACY_AUDIT_TYPES_KEY = "audit_types"
 NEW_AUDIT_TYPES_KEY = "high_priority_audit_types"
+# The recurring-runs rule was removed (T-0240); an operator's old section is dropped, not an error.
+RETIRED_SECTION = "recurring"
 
 
 class Thresholds(BaseModel):
@@ -240,13 +240,6 @@ class ScoreSettings(BaseModel):
     tests_below: StrictInt | None = Field(default=None, ge=SCORE_MIN, le=SCORE_MAX)
 
 
-class RecurringSettings(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    # A finding present in this many consecutive completed runs is recurring (D-09).
-    after_runs: StrictInt = Field(default=3, ge=RECURRING_AFTER_MIN, le=RECURRING_AFTER_MAX)
-
-
 class ToolingGapSettings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -305,11 +298,18 @@ class RadarConfig(BaseModel):
     digest: DigestSettings = Field(default_factory=DigestSettings)
     reminders: ReminderSettings = Field(default_factory=ReminderSettings)
     scores: ScoreSettings = Field(default_factory=ScoreSettings)
-    recurring: RecurringSettings = Field(default_factory=RecurringSettings)
     tooling_gaps: ToolingGapSettings = Field(default_factory=ToolingGapSettings)
     triage: TriageSettings = Field(default_factory=TriageSettings)
     sheet: SheetSettings = Field(default_factory=SheetSettings)
     projects: dict[str, ProjectSettings] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_retired_section(cls, data: object) -> object:
+        if not isinstance(data, dict) or RETIRED_SECTION not in data:
+            return data
+        logger.warning("config: section %s was removed and is ignored", RETIRED_SECTION)
+        return {key: value for key, value in data.items() if key != RETIRED_SECTION}
 
     def mode_for(self, project_id: str) -> ProjectMode:
         """SRC-05: paused and excluded projects are never read from Guard."""

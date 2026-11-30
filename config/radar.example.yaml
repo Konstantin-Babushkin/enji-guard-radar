@@ -78,10 +78,6 @@ scores:
   ai_readiness_below: null
   tests_below: null
 
-# Recurring findings (D-09): present in this many consecutive completed runs (2..20).
-recurring:
-  after_runs: 3
-
 # Tooling gaps (D-10): an audit type with no completed run in window_days (7..365) is a gap.
 # audit_types is a non-empty list of audit.<name>, no repeats; it cannot be null.
 tooling_gaps:

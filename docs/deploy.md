@@ -291,7 +291,7 @@ project_id,name,mode,high_priority_audit_types,stale_after_days,high_aged_after_
 
 `globals`, two columns. Keys are the dotted paths of `radar.yaml`; allowed sections are
 `defaults`, `alerts`, `high`, `messages` (only `language`), `schedule`, `digest`, `reminders`,
-`scores`, `recurring` and `tooling_gaps`. List values are comma-separated:
+`scores` and `tooling_gaps`. List values are comma-separated:
 
 ```csv
 key,value

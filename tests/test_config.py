@@ -10,7 +10,6 @@ import pytest
 from enji_guard_radar import config as config_module
 from enji_guard_radar.cli import read_config
 from enji_guard_radar.config import ConfigError, RadarConfig, TriageSettings, parse_config
-from enji_guard_radar.high_history import HISTORY_WINDOW
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "config" / "radar.example.yaml"
 PROJECT = "00000000-0000-4000-8000-00000000a002"
@@ -270,7 +269,7 @@ def test_ops_unknown_key_names_file_and_key() -> None:
     assert "test.yaml: ops.failures:" in str(error.value)
 
 
-# --- Phase 3 sections (digest, reminders, scores, recurring, tooling gaps) ---
+# --- Phase 3 sections (digest, reminders, scores, tooling gaps) ---
 
 PHASE3_TEXT = f"""
 digest:
@@ -283,8 +282,6 @@ reminders:
 scores:
   ai_readiness_below: 40
   tests_below: 50
-recurring:
-  after_runs: 5
 tooling_gaps:
   window_days: 90
   audit_types: [audit.security, audit.tests]
@@ -308,7 +305,6 @@ def test_phase3_sections_reach_their_accessors(tmp_path: Path) -> None:
         12,
     )
     assert config.reminders.every_days == 14
-    assert config.recurring.after_runs == 5
     assert config.score_threshold_for(PROJECT, "audit.ai-readiness") == 70
     assert config.score_threshold_for(PROJECT, "audit.tests") == 0
     assert config.score_threshold_for("other", "audit.ai-readiness") == 40
@@ -329,7 +325,6 @@ def test_phase3_defaults_are_the_decided_ones() -> None:
     )
     assert config.reminders.every_days == 7
     assert (config.scores.ai_readiness_below, config.scores.tests_below) == (None, None)
-    assert config.recurring.after_runs == 3
     assert config.tooling_gaps.window_days == 60
     assert config.tooling_gaps.audit_types == (
         "audit.dead-code",
@@ -346,8 +341,14 @@ def test_phase3_score_rules_ship_off() -> None:
     assert config.tooling_window_for("any") == 60
 
 
-def test_phase3_recurring_max_fits_the_stored_history() -> None:
-    assert config_module.RECURRING_AFTER_MAX <= HISTORY_WINDOW
+def test_a_removed_recurring_section_is_ignored_with_a_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="enji_guard_radar.config"):
+        config = parse("recurring:\n  after_runs: 5\nreminders:\n  every_days: 14\n")
+    assert config.reminders.every_days == 14
+    assert "recurring" in caplog.text
+    assert "ignored" in caplog.text
 
 
 # (section, key, accepted values, rejected values); rejected are YAML scalars.
@@ -358,7 +359,6 @@ INT_KEYS = [
     ("reminders", "every_days", [1, 7, 90], ["0", "91"]),
     ("scores", "ai_readiness_below", [0, 50, 100], ["101", "-1"]),
     ("scores", "tests_below", [0, 50, 100], ["101", "-1"]),
-    ("recurring", "after_runs", [2, 3, 20], ["1", "21"]),
     ("tooling_gaps", "window_days", [7, 60, 365], ["6", "366"]),
 ]
 WRONG_TYPES = ["'5'", "5.0", "true", "false"]
@@ -450,7 +450,6 @@ def test_phase3_high_audit_types_still_accepts_null_and_a_list() -> None:
         ("digest: {colour: red}", "digest.colour"),
         ("reminders: {every: 3}", "reminders.every"),
         ("scores: {security_below: 3}", "scores.security_below"),
-        ("recurring: {after: 3}", "recurring.after"),
         ("tooling_gaps: {window: 3}", "tooling_gaps.window"),
         (f"projects: {{'{PROJECT}': {{tooling_days: 9}}}}", f"projects.{PROJECT}.tooling_days"),
     ],
@@ -461,15 +460,10 @@ def test_phase3_unknown_key_names_file_and_dotted_key(text: str, where: str) -> 
     assert f"test.yaml: {where}:" in str(error.value)
 
 
-@pytest.mark.parametrize("section", ["digest", "reminders", "scores", "recurring", "tooling_gaps"])
+@pytest.mark.parametrize("section", ["digest", "reminders", "scores", "tooling_gaps"])
 def test_phase3_duplicate_section_key_is_rejected(section: str) -> None:
     with pytest.raises(ConfigError, match="duplicated key"):
         parse(f"{section}: {{}}\n{section}: {{}}\n")
-
-
-def test_recurring_duplicate_field_is_rejected() -> None:
-    with pytest.raises(ConfigError, match="duplicated key 'after_runs'"):
-        parse("recurring:\n  after_runs: 3\n  after_runs: 4\n")
 
 
 @pytest.mark.parametrize(
@@ -530,7 +524,6 @@ def test_phase3_example_documents_every_new_key() -> None:
         "every_days:",
         "ai_readiness_below:",
         "tests_below:",
-        "after_runs:",
         "window_days:",
         "audit_types:",
         "tooling_window_days:",

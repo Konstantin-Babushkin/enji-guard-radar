@@ -1,5 +1,7 @@
 """The pure merge and validation of the settings sheet over the YAML config."""
 
+import logging
+
 import pytest
 from sheet_fakes import PROJECT_A, PROJECT_B, globals_grid, projects_grid, sheet
 
@@ -92,6 +94,17 @@ def test_globals_set_dotted_paths_over_the_yaml() -> None:
     assert merged.tooling_gaps.audit_types == ("audit.dead-code",)
     assert merged.scores.tests_below == 50
     assert merged.defaults.stale_after_days == 14
+
+
+def test_a_removed_recurring_row_is_ignored_with_a_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    base = yaml_config()
+    data = sheet(globals_=globals_grid(("recurring.after_runs", "3"), ("scores.tests_below", "50")))
+    with caplog.at_level(logging.WARNING, logger="enji_guard_radar.sheet_settings"):
+        merged = apply_sheet(base, data)
+    assert merged.scores.tests_below == 50
+    assert "recurring.after_runs" in caplog.text
 
 
 def test_sheet_values_never_touch_the_sections_the_sheet_may_not_set() -> None:
