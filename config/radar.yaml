@@ -48,3 +48,6 @@ schedule:
 sheet:
   enabled: true
   spreadsheet_id: 1x5d7IDUFxWUgcOKaKBlJxuRord_v_PaqLD6nPfUO6EA
+
+triage:
+  enabled: true
