@@ -470,8 +470,8 @@ projects could not be read. Resolved items are only counted, in the overview. A 
 also carries, after the High part, `N tooling gaps: <audit types>; last scan N days ago` (or
 `never scanned`) for audit types in `tooling_gaps.audit_types` with no recent run, and
 `low scores: <audit> <score> (threshold <n>)` for a score below `scores.*_below` (off until a
-threshold is set). A project with only a gap or a low score is 🟡 and listed after the stale
-ones; it is not counted as clean. For example:
+threshold is set). A project with only a gap or a low score is 🟡, ranks with the stale-only ones (oldest
+first) and is not counted as clean. For example:
 
 ```
 <b>Radar · weekly digest</b>

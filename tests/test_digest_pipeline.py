@@ -464,6 +464,62 @@ def test_the_digest_says_gaps_and_low_scores_in_the_message_language(tmp_path: P
     assert "низкие оценки: готовность к ИИ 40 (порог 50)" in text
 
 
+@pytest.mark.parametrize(
+    ("language", "clauses"),
+    [
+        (
+            "en",
+            (
+                "4 tooling gaps: dead code, dependencies; never scanned; ",
+                "low scores: tests 79 (threshold 100), AI readiness 81 (threshold 100)",
+            ),
+        ),
+        (
+            "ru",
+            (
+                "4 пробела в проверках: мёртвый код, зависимости; ни разу не проверялось; ",
+                "низкие оценки: тесты 79 (порог 100), готовность к ИИ 81 (порог 100)",
+            ),
+        ),
+    ],
+)
+def test_low_scores_and_gaps_go_out_through_cli_main_on_the_fixtures(
+    tmp_path: Path, language: str, clauses: tuple[str, str]
+) -> None:
+    config = tmp_path / "radar.yaml"
+    config.write_text(
+        (FIXTURES / "radar.yaml").read_text(encoding="utf-8")
+        + "scores:\n  ai_readiness_below: 100\n  tests_below: 100\n"
+        + f"messages:\n  language: {language}\n",
+        encoding="utf-8",
+    )
+    transport = FakeTransport([ok_response(1)])
+    out = io.StringIO()
+    args = [
+        "run",
+        "--fixtures",
+        str(FIXTURES),
+        "--config",
+        str(config),
+        "--state-dir",
+        str(tmp_path / "state"),
+        "--env-file",
+        str(tmp_path / "none.env"),
+        "--now",
+        "2026-11-18T06:00:00Z",
+    ]
+    code = cli.main(args, environ=ENVIRON, transport=transport, sleep=FakeTime().sleep, stdout=out)
+    assert code == 0
+    (text,) = [
+        str(payload["text"])
+        for _, payload in transport.requests
+        if "weekly digest" in str(payload["text"]) or "недельная сводка" in str(payload["text"])
+    ]
+    (line,) = [x for x in text.split("\n") if x.startswith("🔴")]
+    assert all(clause in line for clause in clauses)
+    assert "recurring" not in text
+
+
 def test_a_score_at_or_above_its_threshold_and_a_closed_gap_leave_the_digest_clean(
     tmp_path: Path,
 ) -> None:

@@ -350,17 +350,17 @@ def test_a_project_with_a_gap_or_low_score_is_not_clean() -> None:
     assert lines[1] == "No open high problems, closed this week: 0."
 
 
-def test_tooling_only_projects_come_after_stale_only_and_before_clean() -> None:
+def test_tooling_only_projects_rank_with_stale_only_by_age_before_clean() -> None:
     lines = lines_of(
         high=(high("Red", pid="r", count=1),),
         low_priority=(lowp("Yellow", pid="y"),),
-        stale=(stale("Stale", pid="s"),),
-        tooling_gaps=(gap("Gappy", pid="g1", age=200), gap("Aged", pid="g2", age=70)),
+        stale=(stale("Stale", pid="s", age=20),),
+        tooling_gaps=(gap("Gappy", pid="g1", age=200), gap("Aged", pid="g2", age=10)),
         low_scores=(low_score("Scored", pid="s1"),),
         clean_projects=("c",),
         project_names={"c": "Green"},
     )
-    assert names_of(lines) == ["Red", "Yellow", "Stale", "Gappy", "Aged", "Scored", "Green"]
+    assert names_of(lines) == ["Red", "Yellow", "Gappy", "Stale", "Aged", "Scored", "Green"]
 
 
 def test_gaps_and_scores_do_not_change_the_high_counts() -> None:

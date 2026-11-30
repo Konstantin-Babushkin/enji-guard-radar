@@ -246,15 +246,14 @@ def _project_line(entry: _Project, language: Language) -> str:
 
 
 def _order(entry: _Project) -> tuple[object, ...]:
-    """Red, low-priority-only, stale-only, then tooling-only; each by most High, oldest, name."""
+    """Red, low-priority-only, then stale-only with tooling-only; each by High, age, name."""
     if entry.high:
         rank, count, ages = 0, sum(entry.high.values()), entry.high_ages
     elif entry.low:
         rank, count, ages = 1, sum(entry.low.values()), entry.low_ages
-    elif entry.stale:
-        rank, count, ages = 2, 0, [entry.stale.age_days or 0]
     else:
-        rank, count, ages = 3, 0, [gap.age_days or 0 for gap in entry.gaps]
+        stale_ages = [entry.stale.age_days or 0] if entry.stale else []
+        rank, count, ages = 2, 0, stale_ages + [gap.age_days or 0 for gap in entry.gaps]
     oldest = max(ages, default=0)
     return (rank, -count, -oldest, clean_name(entry.name).casefold(), entry.project_id)
 
