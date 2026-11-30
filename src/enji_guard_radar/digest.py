@@ -173,19 +173,45 @@ def _gaps_clause(gaps: list[ToolingGap], language: Language) -> str:
 
 
 def _scores_clause(scores: list[LowScore], language: Language) -> str:
-    """`low scores: tests 42 (threshold 60), AI readiness 55 (threshold 70)`, lowest first."""
-    ranked = sorted(scores, key=lambda s: (s.score, s.action_key, s.repo_id))
-    items = ", ".join(
-        text(
-            language,
-            "digest.low_score.item",
-            audit=escape(audit_name(language, item.action_key)),
-            score=item.score,
-            threshold=item.threshold,
-        )
-        for item in ranked
-    )
-    return text(language, "digest.project.low_scores", items=items)
+    """One item per score audit, lowest first: `tests: 3 repositories, lowest 42 (threshold 60)`.
+
+    A single repository below its threshold reads `tests 42 (threshold 60)`. Grouping by audit
+    keeps the line bounded however many repositories are low.
+    """
+    by_audit: dict[str, list[LowScore]] = {}
+    for item in scores:
+        by_audit.setdefault(item.action_key, []).append(item)
+    lowest = {
+        action_key: min(group, key=lambda s: (s.score, s.repo_id))
+        for action_key, group in by_audit.items()
+    }
+    items = []
+    for action_key in sorted(lowest, key=lambda key: (lowest[key].score, key)):
+        worst = lowest[action_key]
+        audit = escape(audit_name(language, action_key))
+        repos = len(by_audit[action_key])
+        if repos == 1:
+            items.append(
+                text(
+                    language,
+                    "digest.low_score.item",
+                    audit=audit,
+                    score=worst.score,
+                    threshold=worst.threshold,
+                )
+            )
+        else:
+            items.append(
+                text(
+                    language,
+                    "digest.low_score.many",
+                    audit=audit,
+                    repos=counted(language, "noun.repository", repos),
+                    score=worst.score,
+                    threshold=worst.threshold,
+                )
+            )
+    return text(language, "digest.project.low_scores", items=", ".join(items))
 
 
 def _tooling_clauses(entry: _Project, language: Language) -> list[str]:

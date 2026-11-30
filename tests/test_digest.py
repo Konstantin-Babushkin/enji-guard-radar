@@ -330,6 +330,55 @@ def test_low_scores_name_the_audit_the_score_and_the_threshold_lowest_first() ->
     )
 
 
+def test_several_low_repositories_of_one_audit_are_one_item_with_the_lowest_score() -> None:
+    scores = (
+        low_score(repo_id="r1", score=50),
+        low_score(repo_id="r2", score=42),
+        low_score(repo_id="r3", score=58),
+        low_score(repo_id="r4", action="audit.ai-readiness", score=55, threshold=70),
+    )
+    (en,) = project_lines(lines_of("en", low_scores=scores))
+    (ru,) = project_lines(lines_of("ru", low_scores=scores))
+    assert en == (
+        "🟡 <b>Acme</b> — low scores: tests: 3 repositories, lowest 42 (threshold 60), "
+        "AI readiness 55 (threshold 70)"
+    )
+    assert ru == (
+        "🟡 <b>Acme</b> — низкие оценки: тесты: 3 репозитория, минимум 42 (порог 60), "
+        "готовность к ИИ 55 (порог 70)"
+    )
+
+
+@pytest.mark.parametrize("language", ["en", "ru"])
+def test_many_low_repositories_keep_the_digest_renderable(language: Language) -> None:
+    scores = tuple(
+        low_score(
+            pid=f"p{number % 3}",
+            name=f"Project {number % 3}",
+            repo_id=f"r{number}",
+            action=action,
+            score=10,
+        )
+        for number in range(90)
+        for action in ("audit.tests", "audit.ai-readiness")
+    )
+    gaps = tuple(gap("Project 0", pid="p0", repo_id=f"r{number}") for number in range(90))
+    messages = render_digest(
+        build_digest(
+            DigestInput(last_poll_at=POLL, max_items=10, low_scores=scores, tooling_gaps=gaps),
+            language=language,
+        )
+    )
+    assert all(telegram_length(message.text) <= TELEGRAM_MAX_CHARS for message in messages)
+    text = "\n".join(message.text for message in messages)
+    assert text.count("<b>Project 0</b>") == 1
+    expected = {
+        "en": "tests: 30 repositories, lowest 10",
+        "ru": "тесты: 30 репозиториев, минимум 10",
+    }
+    assert expected[language] in text
+
+
 def test_gaps_and_low_scores_share_one_line_and_never_show_repository_names() -> None:
     (line,) = project_lines(lines_of(tooling_gaps=(gap(),), low_scores=(low_score(),)))
     assert line == (
