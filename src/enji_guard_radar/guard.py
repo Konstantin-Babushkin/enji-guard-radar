@@ -75,6 +75,7 @@ class RunStatus(StrEnum):
 class ReportStatus(StrEnum):
     READY = "ready"
     PENDING = "pending"
+    UNAVAILABLE = "unavailable"
     UNKNOWN = "unknown"
 
 
@@ -102,7 +103,7 @@ class AuditRun(_Frozen):
     status_raw: str
     report_status: ReportStatus
     report_status_raw: str
-    created_at: AwareDatetime
+    created_at: AwareDatetime | None
     linked_at: AwareDatetime
     completed_at: AwareDatetime | None
     task_available: bool | None = None
@@ -225,6 +226,14 @@ def _optional_time(item: Mapping[str, object], key: str) -> datetime | None:
     return None if item[key] is None else _time(item, key)
 
 
+def _gone_task_text(item: Mapping[str, object], key: str) -> str:
+    return "" if item.get(key) is None else _text(item, key)
+
+
+def _gone_task_time(item: Mapping[str, object], key: str) -> datetime | None:
+    return None if item.get(key) is None else _time(item, key)
+
+
 def _optional_flag(item: Mapping[str, object], key: str) -> bool | None:
     return None if item.get(key) is None else _flag(item, key)
 
@@ -271,13 +280,19 @@ def _repository(item: Mapping[str, object]) -> GuardRepository:
 
 def _run(item: Mapping[str, object]) -> AuditRun:
     task_id = _text(item, "task_id")
-    status_raw = _text(item, "status")
+    task_available = _optional_flag(item, "task_available")
+    # docs/guard-data-notes.md: a run whose Fleet task is gone comes without status and
+    # created_at. It never counts, so it is kept instead of failing the whole project.
+    is_task_gone = task_available is False
+    status_raw = _gone_task_text(item, "status") if is_task_gone else _text(item, "status")
+    created_at = _gone_task_time(item, "created_at") if is_task_gone else _time(item, "created_at")
     report_status_raw = _text(item, "report_status")
     try:
         status = RunStatus(status_raw.strip().casefold())
     except ValueError:
         status = RunStatus.UNKNOWN
-        logger.warning("run status unknown: task_id=%s raw=%r", task_id, status_raw)
+        if not is_task_gone:
+            logger.warning("run status unknown: task_id=%s raw=%r", task_id, status_raw)
     try:
         report_status = ReportStatus(report_status_raw.strip().casefold())
     except ValueError:
@@ -290,11 +305,13 @@ def _run(item: Mapping[str, object]) -> AuditRun:
         status_raw=status_raw,
         report_status=report_status,
         report_status_raw=report_status_raw,
-        created_at=_time(item, "created_at"),
+        created_at=created_at,
         linked_at=_time(item, "linked_at"),
         completed_at=_optional_time(item, "completed_at"),
-        task_available=_optional_flag(item, "task_available"),
+        task_available=task_available,
     )
+    if is_task_gone:
+        logger.info("run kept, not counted: Fleet task gone: task_id=%s", task_id)
     if status is RunStatus.COMPLETED and run.completed_at is None:
         logger.warning("completed run has no completed_at: task_id=%s", task_id)
     return run
