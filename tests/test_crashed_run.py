@@ -274,22 +274,28 @@ def test_a_good_run_after_a_reported_crash_outage_sends_one_recovery(
 class ServeHarness:
     """`serve` through cli.main where every run raises; SIGTERM after `stop_after` crashes."""
 
-    def __init__(self, tmp_path: Path, stop_after: int) -> None:
+    def __init__(self, tmp_path: Path, stop_after: int, language: str = "en") -> None:
         self.tmp_path = tmp_path
         self.state_dir = tmp_path / "state"
         self.ready_file = tmp_path / "ready"
         self.config = tmp_path / "radar.yaml"
-        self.config.write_text("schedule:\n  every_minutes: 180\n", encoding="utf-8")
+        self.config.write_text(
+            f"schedule:\n  every_minutes: 180\nmessages:\n  language: {language}\n",
+            encoding="utf-8",
+        )
         self.now = START
         self.crashes = 0
         self.stop_after = stop_after
         self.transport = FakeTransport([ok_response()])
+        self.sent_after_each_slot: list[int] = []
 
     def clock(self) -> datetime:
         return self.now
 
     def wait(self, seconds: float) -> None:
         self.now += timedelta(seconds=seconds)
+        if len(self.sent_after_each_slot) < self.crashes:
+            self.sent_after_each_slot.append(len(self.transport.requests))
         if self.crashes >= self.stop_after:
             signal.raise_signal(signal.SIGTERM)
 
@@ -321,11 +327,19 @@ class ServeHarness:
         )
 
 
+@pytest.mark.parametrize(
+    ("language", "crash_reason"),
+    [("en", CRASH_REASON), ("ru", "радар упал во время опроса")],
+)
 def test_serve_where_every_run_raises_alerts_the_ops_chat_after_k_slots(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    language: str,
+    crash_reason: str,
 ) -> None:
     caplog.set_level(logging.INFO)
-    harness = ServeHarness(tmp_path, stop_after=K)
+    harness = ServeHarness(tmp_path, stop_after=K, language=language)
     monkeypatch.setattr(pipeline, "render_messages", harness.crashing_render)
 
     assert harness.main() == 0
@@ -333,13 +347,14 @@ def test_serve_where_every_run_raises_alerts_the_ops_chat_after_k_slots(
     assert harness.crashes == K
     assert caplog.messages.count("unexpected error; the run stopped") == K
     assert not harness.ready_file.exists()
+    assert harness.sent_after_each_slot == [0] * (K - 1) + [1]
     assert len(harness.transport.requests) == 1
     chat_id, text = (
         harness.transport.requests[0][1]["chat_id"],
         str(harness.transport.requests[0][1]["text"]),
     )
     assert chat_id == int(OPS_CHAT_ID)
-    assert CRASH_REASON in text
+    assert crash_reason in text
     health = health_in(harness.state_dir)
     assert health.consecutive_failures == K
     assert health.last_failure_cause == "crash"
