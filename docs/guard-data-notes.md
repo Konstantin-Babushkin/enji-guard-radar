@@ -55,6 +55,11 @@ first by Guard link time.
   `report_status == "ready"`; anything else is ignored for rules.
 - `report_status`: `ready` OBSERVED; `pending` is named in tool docs.
 - `task_available`: bool, `false` means Fleet no longer has the task (tool doc).
+- OBSERVED (2026-11-30, probe, 8 of 384 runs): a run with `task_available: false` has no
+  `status`, no `created_at` and no `report_url`; `report_status` is `unavailable`,
+  `completed_at` is null. The parser keeps it as status unknown (never counts) instead of
+  failing the project. A run with the task still available must still carry both fields.
+- OBSERVED (same probe): `status: failed` with `report_status: pending` (12 runs).
 - Timestamps: ISO 8601 UTC with `Z`. Fraction length varies: `created_at` and
   `completed_at` have 6 digits, sometimes 4 (`14:04:55.0961Z`); `linked_at` has
   3. Parse tolerantly and cover the 4-digit case in a table test.

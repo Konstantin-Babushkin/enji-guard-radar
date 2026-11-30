@@ -192,3 +192,38 @@ def test_unknown_report_status_logs_a_warning(caplog: pytest.LogCaptureFixture) 
     with caplog.at_level(logging.WARNING):
         _parse(_run(report="weird", task_id="task-79"))
     assert any("task-79" in r.getMessage() and "weird" in r.getMessage() for r in caplog.records)
+
+
+def _gone_task_run(task_id: str = "gone-1") -> dict[str, object]:
+    # Shape OBSERVED 2026-11-30 (probe): Fleet no longer has the task.
+    return {
+        "task_id": task_id,
+        "action_key": "audit.security",
+        "report_status": "unavailable",
+        "linked_at": "2026-08-13T06:15:46.944Z",
+        "task_available": False,
+        "completed_at": None,
+    }
+
+
+def test_run_whose_task_is_gone_is_kept_and_never_counts() -> None:
+    run = _parse(_gone_task_run())
+    assert run.status is RunStatus.UNKNOWN
+    assert run.status_raw == ""
+    assert run.report_status is ReportStatus.UNAVAILABLE
+    assert run.created_at is None
+    assert run.counts is False
+
+
+def test_gone_task_run_does_not_fail_the_page_of_counting_runs() -> None:
+    page = parse_runs_page({"runs": [_gone_task_run(), _run(task_id="ok")], "has_more": False})
+    assert [run.counts for run in page.items] == [False, True]
+
+
+@pytest.mark.parametrize("missing", ["status", "created_at"])
+def test_available_task_missing_status_or_created_at_is_still_rejected(missing: str) -> None:
+    item = _run()
+    item["task_available"] = True
+    del item[missing]
+    with pytest.raises(GuardDataError):
+        parse_runs_page({"runs": [item], "has_more": False})
