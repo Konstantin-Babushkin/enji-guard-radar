@@ -363,3 +363,51 @@ def test_a_crash_while_reading_the_state_is_logged_and_leaves_the_streak_alone(
     assert "the state could not be read at the start of the run" in caplog.text
     monkeypatch.undo()
     assert health_in(tmp_path) == streak
+
+
+def test_a_run_that_finds_the_state_lock_held_records_no_crash_and_logs_why(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    crash_after_the_state_save(monkeypatch)
+    ops = OpsChat()
+    deps = deps_for(tmp_path, ops)
+    crashing_runs(deps, 1)
+    streak = health_in(tmp_path)
+    caplog.clear()
+
+    with caplog.at_level(logging.INFO), FileStateStore(tmp_path).lock() as other_run_holds_it:
+        assert other_run_holds_it
+        report = run_once(deps)
+
+    assert report.outcome is pipeline.RunOutcome.LOCKED
+    assert health_in(tmp_path) == streak
+    assert ops.sent == []
+    assert "another radar run holds the state lock; exiting without doing anything" in caplog.text
+    assert "poll failed" not in caplog.text
+    assert "crashed run not counted" not in caplog.text
+
+
+def test_a_crash_is_recorded_while_the_run_still_holds_the_state_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    crash_after_the_state_save(monkeypatch)
+    deps = deps_for(tmp_path, OpsChat())
+    original_save = FileStateStore.save
+    saves: list[int] = []
+    lock_free_during_recording: list[bool] = []
+
+    def save_and_probe_the_lock(self: FileStateStore, state: State) -> None:
+        saves.append(1)
+        if len(saves) > 1:
+            with FileStateStore(tmp_path).lock() as free:
+                lock_free_during_recording.append(free)
+        original_save(self, state)
+
+    monkeypatch.setattr(FileStateStore, "save", save_and_probe_the_lock)
+    with caplog.at_level(logging.INFO), pytest.raises(RuntimeError, match=RENDER_BUG):
+        run_once(deps)
+
+    assert lock_free_during_recording == [False]
+    assert "poll failed (crash): 1 in a row" in caplog.text
+    with FileStateStore(tmp_path).lock() as free_after_the_run:
+        assert free_after_the_run
