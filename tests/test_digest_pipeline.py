@@ -433,20 +433,103 @@ def test_open_items_show_a_stale_project(tmp_path: Path) -> None:
     assert "🟡 <b>Proj</b> — no scan for 2 days" in text.split("\n")
 
 
-def test_low_scores_and_tooling_gaps_are_not_in_the_digest(tmp_path: Path) -> None:
-    config = (
-        CALM_CONFIG
-        + SCOPED_TO_SECURITY
-        + "scores:\n  ai_readiness_below: 50\n"
-        + f"tooling_gaps:\n  audit_types:\n    - audit.recon\n    - {DEAD_CODE}\n"
-    )
-    sim = Sim(tmp_path, config, digest_on=True)
+TOOLING_AND_SCORES = (
+    "scores:\n  ai_readiness_below: 50\n"
+    f"tooling_gaps:\n  audit_types:\n    - audit.recon\n    - {DEAD_CODE}\n"
+)
+
+
+def test_low_scores_and_tooling_gaps_are_in_the_digest_and_the_project_is_not_clean(
+    tmp_path: Path,
+) -> None:
+    sim = Sim(tmp_path, CALM_CONFIG + SCOPED_TO_SECURITY + TOOLING_AND_SCORES, digest_on=True)
     sim.poll(0)
     add_scored_run(sim, AI_READINESS, 40, day=1)
     text = only_digest(sim.poll(WED))
-    assert "ai-readiness" not in text
-    assert "no runs" not in text
+    assert "🟡 <b>Proj</b> — 1 tooling gap: dead code; never scanned; " in text
+    assert "low scores: AI readiness 40 (threshold 50)" in text
+    assert "<b>Proj</b> — clean" not in text
+    assert "High problems" not in text.split("\n")[0]
+    assert "acme/" not in text
+
+
+def test_the_digest_says_gaps_and_low_scores_in_the_message_language(tmp_path: Path) -> None:
+    config = CALM_CONFIG + SCOPED_TO_SECURITY + TOOLING_AND_SCORES + "messages:\n  language: ru\n"
+    sim = Sim(tmp_path, config, digest_on=True)
+    sim.poll(0)
+    add_scored_run(sim, AI_READINESS, 40, day=1)
+    (message,) = sim.poll(WED).digest_messages
+    text = message.text
+    assert "1 пробел в проверках: мёртвый код; ни разу не проверялось; " in text
+    assert "низкие оценки: готовность к ИИ 40 (порог 50)" in text
+
+
+@pytest.mark.parametrize(
+    ("language", "clauses"),
+    [
+        (
+            "en",
+            (
+                "4 tooling gaps: dead code, dependencies; never scanned; ",
+                "low scores: tests 79 (threshold 100), AI readiness 81 (threshold 100)",
+            ),
+        ),
+        (
+            "ru",
+            (
+                "4 пробела в проверках: мёртвый код, зависимости; ни разу не проверялось; ",
+                "низкие оценки: тесты 79 (порог 100), готовность к ИИ 81 (порог 100)",
+            ),
+        ),
+    ],
+)
+def test_low_scores_and_gaps_go_out_through_cli_main_on_the_fixtures(
+    tmp_path: Path, language: str, clauses: tuple[str, str]
+) -> None:
+    config = tmp_path / "radar.yaml"
+    config.write_text(
+        (FIXTURES / "radar.yaml").read_text(encoding="utf-8")
+        + "scores:\n  ai_readiness_below: 100\n  tests_below: 100\n"
+        + f"messages:\n  language: {language}\n",
+        encoding="utf-8",
+    )
+    transport = FakeTransport([ok_response(1)])
+    out = io.StringIO()
+    args = [
+        "run",
+        "--fixtures",
+        str(FIXTURES),
+        "--config",
+        str(config),
+        "--state-dir",
+        str(tmp_path / "state"),
+        "--env-file",
+        str(tmp_path / "none.env"),
+        "--now",
+        "2026-11-18T06:00:00Z",
+    ]
+    code = cli.main(args, environ=ENVIRON, transport=transport, sleep=FakeTime().sleep, stdout=out)
+    assert code == 0
+    (text,) = [
+        str(payload["text"])
+        for _, payload in transport.requests
+        if "weekly digest" in str(payload["text"]) or "недельная сводка" in str(payload["text"])
+    ]
+    (line,) = [x for x in text.split("\n") if x.startswith("🔴")]
+    assert all(clause in line for clause in clauses)
+    assert "recurring" not in text
+
+
+def test_a_score_at_or_above_its_threshold_and_a_closed_gap_leave_the_digest_clean(
+    tmp_path: Path,
+) -> None:
+    sim = Sim(tmp_path, CALM_CONFIG + SCOPED_TO_SECURITY + TOOLING_AND_SCORES, digest_on=True)
+    sim.add_run(DEAD_CODE, day=0)
+    add_scored_run(sim, AI_READINESS, 50, day=1)
+    text = only_digest(sim.poll(WED))
     assert "<b>Proj</b> — clean" in text
+    assert "tooling gap" not in text
+    assert "low scores" not in text
 
 
 def test_open_items_leave_out_a_paused_project(tmp_path: Path) -> None:
@@ -717,7 +800,10 @@ def test_clean_projects_go_out_through_cli_main_with_state_still_schema_3(tmp_pa
     run_at(tmp_path, "2026-11-18T06:00:00Z", transport, use_config=False)
     (text,) = digest_texts(transport)
     lines = text.split("\n")
-    assert "🟢 <b>Project F (excluded in config)</b> — clean" in lines
     assert len([line for line in lines if line.startswith(("🔴", "🟡", "🟢"))]) == 5
+    assert [line for line in lines if "Project F" in line] == [
+        "🟡 <b>Project F (excluded in config)</b> — 3 tooling gaps: "
+        "dependencies, code consistency; never scanned"
+    ]
     assert len(lines) <= 15
     assert load_state(tmp_path).schema_version == 3

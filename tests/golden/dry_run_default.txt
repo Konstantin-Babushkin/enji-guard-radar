@@ -2,11 +2,11 @@ DRY RUN at 2026-11-18T06:00:00Z: nothing is sent and no state is written.
 --- would send to group ---
 <b>Radar · weekly digest</b>
 High problems: 1 in 1 project, closed this week: 0.
-🔴 <b>Project A &lt;core&gt; &amp; "tools"</b> — 1 high problem; most in: security; 8 days
-🟡 <b>Project E (paused in config)</b> — no scan for 105 days
-🟡 <b>Project B</b> — no scan for 28 days
+🔴 <b>Project A &lt;core&gt; &amp; "tools"</b> — 1 high problem; most in: security; 8 days; 4 tooling gaps: dead code, dependencies; never scanned
+🟡 <b>Project E (paused in config)</b> — no scan for 105 days; 4 tooling gaps: dead code, dependencies; never scanned
+🟡 <b>Project B</b> — no scan for 28 days; 3 tooling gaps: dead code, dependencies; never scanned
 🟡 <b>Project C (no repositories)</b> — no scan yet
-🟢 <b>Project F (excluded in config)</b> — clean
+🟡 <b>Project F (excluded in config)</b> — 3 tooling gaps: dependencies, code consistency; never scanned
 ⚠️ Could not read 1 project · poll 2026-11-18 06:00 UTC
 
 --- baseline, not sent (4) ---

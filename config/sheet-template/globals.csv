@@ -9,7 +9,6 @@ digest.weekday,wednesday
 high.clear_after_clean_runs,2
 high.high_priority_audit_types,
 messages.language,en
-recurring.after_runs,3
 reminders.every_days,7
 schedule.every_minutes,180
 scores.ai_readiness_below,

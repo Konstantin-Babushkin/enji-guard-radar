@@ -186,7 +186,7 @@ def test_digest_and_baseline_in_russian_match_the_english_run(
     assert digest[0] == "<b>Радар · недельная сводка</b>"
     assert digest[1] == "Высоких проблем: 1 в 1 проекте, закрыто за неделю: 0."
     assert digest[-1] == "⚠️ Не удалось прочитать 1 проект · опрос 2026-11-18 06:00 UTC"
-    assert sum(line.startswith(("🔴", "🟡")) for line in digest) == 4
+    assert sum(line.startswith(("🔴", "🟡")) for line in digest) == 5
     assert not (tmp_path / "state").exists()
 
 
@@ -211,11 +211,17 @@ def test_a_live_run_switched_to_russian_sends_nothing_new(tmp_path: Path, ru_con
 # --- the green block of clean projects ---
 
 
-def test_green_block_in_russian_dry_run(tmp_path: Path, ru_config: Path) -> None:
+def test_tooling_gaps_replace_the_green_line_in_russian_dry_run(
+    tmp_path: Path, ru_config: Path
+) -> None:
     done = run_cli(tmp_path, FIRST_NOW, "--config", str(ru_config))
     assert done.returncode == 0
     lines = done.stdout.splitlines()
-    assert "🟢 <b>Project F (excluded in config)</b> — чисто" in lines
+    assert (
+        "🟡 <b>Project F (excluded in config)</b> — 3 пробела в проверках: "
+        "зависимости, единообразие кода; ни разу не проверялось"
+    ) in lines
+    assert "🟢" not in done.stdout
 
 
 def test_green_block_absent_when_no_project_is_clean(tmp_path: Path) -> None:

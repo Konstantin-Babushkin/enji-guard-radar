@@ -25,7 +25,7 @@ Requirements for initial release. Each maps to roadmap phases.
 - [ ] **RULE-05**: The `audit.ai-readiness` score (0 to 100) below a threshold is flagged
 - [ ] **RULE-06**: The `audit.tests` score (0 to 100) below a threshold is flagged
 - [ ] **RULE-07**: A repo with no recent completed run of `audit.dead-code`, `audit.implementation-unification`, `audit.security` or `audit.dependency-hygiene` is flagged, as a digest item only (mapping of "duplicate detector" to `audit.implementation-unification` is unconfirmed)
-- [ ] **RULE-08**: A `(repo, audit type)` whose High count has not reached zero across N consecutive completed runs is flagged as recurring. N is configurable, and runs are counted by Guard `task_id`, not by radar polls
+- [ ] ~~**RULE-08**~~: Dropped 2026-11-30 (T-0240): no caller, and the digest shows each High's age. A `(repo, audit type)` whose High count has not reached zero across N consecutive completed runs is flagged as recurring. N is configurable, and runs are counted by Guard `task_id`, not by radar polls
 - [ ] **RULE-09**: A `(repo, audit type)` is considered clear only after M consecutive completed runs with zero High findings, so a flapping result does not flip alerts on and off
 - [x] **RULE-10**: Every threshold lives in validated config with defaults and per-project overrides, and unknown config keys are rejected
 
@@ -121,7 +121,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | RULE-05 | Phase 3 | Pending |
 | RULE-06 | Phase 3 | Pending |
 | RULE-07 | Phase 3 | Pending |
-| RULE-08 | Phase 3 | Pending |
+| RULE-08 | Phase 3 | Dropped |
 | RULE-09 | Phase 2 | Pending |
 | RULE-10 | Phase 1 | Complete |
 | STATE-01 | Phase 1 | Complete |

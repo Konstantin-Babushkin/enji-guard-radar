@@ -455,7 +455,7 @@ def types_row(project_id: str, types: str) -> SheetData:
 
 def test_without_the_sheet_the_fixture_security_series_alerts(tmp_path: Path) -> None:
     lines = priority_run(tmp_path, FakeSheetReader(sheet()))
-    assert f"🔴 {SECURITY_LINE}" in lines
+    assert any(line.startswith(f"🔴 {SECURITY_LINE}") for line in lines)
     assert not any("low priority" in line for line in lines)
 
 
@@ -463,7 +463,7 @@ def test_a_project_list_in_the_sheet_makes_its_security_series_low_priority(
     tmp_path: Path,
 ) -> None:
     lines = priority_run(tmp_path, FakeSheetReader(types_row(PROJECT_A, "audit.tech-health")))
-    assert f"🟡 {LOW_SECURITY_LINE}" in lines
+    assert any(line.startswith(f"🟡 {LOW_SECURITY_LINE}") for line in lines)
     assert any("low priority" in line for line in lines)
     assert not any(line.startswith("🔴") for line in lines)
     state = deserialize_state((tmp_path / "state" / "state.json").read_bytes())
@@ -480,5 +480,5 @@ def test_a_list_that_names_the_type_or_belongs_to_another_project_keeps_it_high(
     )
     other = priority_run(tmp_path / "other", FakeSheetReader(types_row(PROJECT_B, "audit.tests")))
     for lines in (named, other):
-        assert f"🔴 {SECURITY_LINE}" in lines
+        assert any(line.startswith(f"🔴 {SECURITY_LINE}") for line in lines)
         assert not any("low priority" in line for line in lines)

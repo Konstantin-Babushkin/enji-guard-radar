@@ -569,6 +569,8 @@ def _digest_input(deps: Deps, polled: "PollData", state: State, now: datetime) -
         high=high,
         low_priority=polled.low_series,
         stale=stale,
+        low_scores=polled.low_scores,
+        tooling_gaps=polled.tooling_gaps,
         resolved=state.resolved,
         project_names={r.project_id: r.project_name for r in polled.results},
         unread_projects=sum(1 for r in polled.results if r.status is ProjectStatus.UNKNOWN),

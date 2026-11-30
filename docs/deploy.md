@@ -291,7 +291,7 @@ project_id,name,mode,high_priority_audit_types,stale_after_days,high_aged_after_
 
 `globals`, two columns. Keys are the dotted paths of `radar.yaml`; allowed sections are
 `defaults`, `alerts`, `high`, `messages` (only `language`), `schedule`, `digest`, `reminders`,
-`scores`, `recurring` and `tooling_gaps`. List values are comma-separated:
+`scores` and `tooling_gaps`. List values are comma-separated:
 
 ```csv
 key,value
@@ -466,8 +466,13 @@ catalog; an unknown audit type shows its raw name) and how long the oldest has b
 A red project with extra High findings in low-priority types adds "N more in low-priority
 audits". Clean projects get one line each, up to `digest.max_items`, then "and N more projects
 clean". The last line is the time of the last successful Guard poll, with a warning when some
-projects could not be read. Resolved items are only counted, in the overview. Low scores and
-tooling gaps are not part of the digest. For example:
+projects could not be read. Resolved items are only counted, in the overview. A project line
+also carries, after the High part, `N tooling gaps: <audit types>; last scan N days ago` (or
+`never scanned`) for audit types in `tooling_gaps.audit_types` with no recent run, and
+`low scores: <audit> <score> (threshold <n>)` for a score below `scores.*_below` (off until a
+threshold is set; several repositories below it collapse to `tests: 3 repositories, lowest 42
+(threshold 60)`). A project with only a gap or a low score is 🟡, ranks with the stale-only ones (oldest
+first) and is not counted as clean. For example:
 
 ```
 <b>Radar · weekly digest</b>
@@ -475,6 +480,7 @@ High problems: 6 in 2 projects, closed this week: 1.
 🔴 <b>Project A</b> — 2 high problems; most in: security; 16 days
 🟡 <b>Project C</b> — 4 high problems, low priority; most in: tests; 8 days
 🟡 <b>Project B</b> — no scan for 21 days
+🟡 <b>Project E</b> — 2 tooling gaps: dead code, security; last scan 75 days ago; low scores: tests 42 (threshold 60)
 🟢 <b>Project D</b> — clean
 ⚠️ Could not read 1 project · poll 2026-11-18 06:00 UTC
 ```

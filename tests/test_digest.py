@@ -7,7 +7,9 @@ from enji_guard_radar.high_rules import LowSeries
 from enji_guard_radar.ledger import ResolvedItem
 from enji_guard_radar.messages import TELEGRAM_MAX_CHARS, telegram_length
 from enji_guard_radar.model import Alert, AlertKey, AlertKind, Audience, Severity
+from enji_guard_radar.score_rules import LowScore
 from enji_guard_radar.texts import Language
+from enji_guard_radar.tooling_rules import ToolingGap
 
 POLL = datetime(2026, 11, 18, 6, 0, tzinfo=UTC)
 CLEAR = "<b>Radar · weekly digest</b> · nothing open · last poll 2026-11-18 06:00 UTC"
@@ -82,6 +84,47 @@ def never_ran(name: str = "Nova", *, pid: str = "p9") -> Alert:
         age_days=None,
         last_run_at=None,
         repo_count=1,
+    )
+
+
+def gap(
+    name: str = "Acme",
+    *,
+    pid: str = "p1",
+    repo_id: str = "r1",
+    action: str = "audit.dead-code",
+    age: int | None = 75,
+) -> ToolingGap:
+    return ToolingGap(
+        project_id=pid,
+        project_name=name,
+        repo_id=repo_id,
+        repo_name="acme/svc",
+        action_key=action,
+        last_completed_at=None if age is None else POLL - timedelta(days=age),
+        age_days=age,
+        window_days=60,
+    )
+
+
+def low_score(
+    name: str = "Acme",
+    *,
+    pid: str = "p1",
+    repo_id: str = "r1",
+    action: str = "audit.tests",
+    score: int = 42,
+    threshold: int = 60,
+) -> LowScore:
+    return LowScore(
+        project_id=pid,
+        project_name=name,
+        repo_id=repo_id,
+        repo_name="acme/svc",
+        action_key=action,
+        score=score,
+        threshold=threshold,
+        completed_at=POLL - timedelta(days=3),
     )
 
 
@@ -240,6 +283,155 @@ def test_a_red_project_that_is_also_stale_stays_one_line() -> None:
     assert project_lines(lines) == [
         "🔴 <b>Acme</b> — 1 high problem; most in: security; 2 days; no scan for 30 days"
     ]
+
+
+# --- tooling gaps and low scores (RULE-05 to RULE-07, DIG-04) ----------------------------------
+
+
+def test_tooling_gaps_name_the_count_the_audits_and_the_oldest_scan() -> None:
+    gaps = (
+        gap(action="audit.dead-code", age=75),
+        gap(action="audit.security", age=61),
+        gap(action="audit.security", repo_id="r2", age=90),
+    )
+    en = project_lines(lines_of("en", high=(high("Acme", count=1, age=2),), tooling_gaps=gaps))
+    ru = project_lines(lines_of("ru", high=(high("Acme", count=1, age=2),), tooling_gaps=gaps))
+    assert en == [
+        "🔴 <b>Acme</b> — 1 high problem; most in: security; 2 days; "
+        "3 tooling gaps: security, dead code; last scan 90 days ago"
+    ]
+    assert ru[0].endswith(
+        "3 пробела в проверках: безопасность, мёртвый код; последняя проверка 90 дней назад"
+    )
+
+
+def test_a_gap_that_never_had_a_run_says_never_scanned() -> None:
+    gaps = (gap(age=None), gap(action="audit.security", age=70))
+    (en,) = project_lines(lines_of("en", tooling_gaps=gaps))
+    (ru,) = project_lines(lines_of("ru", tooling_gaps=gaps))
+    assert en == "🟡 <b>Acme</b> — 2 tooling gaps: dead code, security; never scanned"
+    assert ru == (
+        "🟡 <b>Acme</b> — 2 пробела в проверках: мёртвый код, безопасность; ни разу не проверялось"
+    )
+
+
+def test_low_scores_name_the_audit_the_score_and_the_threshold_lowest_first() -> None:
+    scores = (
+        low_score(action="audit.ai-readiness", score=55, threshold=70),
+        low_score(action="audit.tests", score=42, threshold=60),
+    )
+    (en,) = project_lines(lines_of("en", low_scores=scores))
+    (ru,) = project_lines(lines_of("ru", low_scores=scores))
+    assert (
+        en == "🟡 <b>Acme</b> — low scores: tests 42 (threshold 60), AI readiness 55 (threshold 70)"
+    )
+    assert (
+        ru == "🟡 <b>Acme</b> — низкие оценки: тесты 42 (порог 60), готовность к ИИ 55 (порог 70)"
+    )
+
+
+def test_several_low_repositories_of_one_audit_are_one_item_with_the_lowest_score() -> None:
+    scores = (
+        low_score(repo_id="r1", score=50),
+        low_score(repo_id="r2", score=42),
+        low_score(repo_id="r3", score=58),
+        low_score(repo_id="r4", action="audit.ai-readiness", score=55, threshold=70),
+    )
+    (en,) = project_lines(lines_of("en", low_scores=scores))
+    (ru,) = project_lines(lines_of("ru", low_scores=scores))
+    assert en == (
+        "🟡 <b>Acme</b> — low scores: tests: 3 repositories, lowest 42 (threshold 60), "
+        "AI readiness 55 (threshold 70)"
+    )
+    assert ru == (
+        "🟡 <b>Acme</b> — низкие оценки: тесты: 3 репозитория, минимум 42 (порог 60), "
+        "готовность к ИИ 55 (порог 70)"
+    )
+
+
+@pytest.mark.parametrize("language", ["en", "ru"])
+def test_many_low_repositories_keep_the_digest_renderable(language: Language) -> None:
+    scores = tuple(
+        low_score(
+            pid=f"p{number % 3}",
+            name=f"Project {number % 3}",
+            repo_id=f"r{number}",
+            action=action,
+            score=10,
+        )
+        for number in range(90)
+        for action in ("audit.tests", "audit.ai-readiness")
+    )
+    gaps = tuple(gap("Project 0", pid="p0", repo_id=f"r{number}") for number in range(90))
+    messages = render_digest(
+        build_digest(
+            DigestInput(last_poll_at=POLL, max_items=10, low_scores=scores, tooling_gaps=gaps),
+            language=language,
+        )
+    )
+    assert all(telegram_length(message.text) <= TELEGRAM_MAX_CHARS for message in messages)
+    text = "\n".join(message.text for message in messages)
+    assert text.count("<b>Project 0</b>") == 1
+    expected = {
+        "en": "tests: 30 repositories, lowest 10",
+        "ru": "тесты: 30 репозиториев, минимум 10",
+    }
+    assert expected[language] in text
+
+
+def test_gaps_and_low_scores_share_one_line_and_never_show_repository_names() -> None:
+    (line,) = project_lines(lines_of(tooling_gaps=(gap(),), low_scores=(low_score(),)))
+    assert line == (
+        "🟡 <b>Acme</b> — 1 tooling gap: dead code; last scan 75 days ago; "
+        "low scores: tests 42 (threshold 60)"
+    )
+    assert "acme/" not in line
+
+
+def test_a_project_with_a_gap_or_low_score_is_not_clean() -> None:
+    lines = lines_of(
+        tooling_gaps=(gap("Acme", pid="p1"),),
+        clean_projects=("p1", "g"),
+        project_names={"p1": "Acme", "g": "Green"},
+    )
+    assert names_of(lines) == ["Acme", "Green"]
+    assert [line[0] for line in project_lines(lines)] == ["🟡", "🟢"]
+    assert lines[1] == "No open high problems, closed this week: 0."
+
+
+def test_tooling_only_projects_rank_with_stale_only_by_age_before_clean() -> None:
+    lines = lines_of(
+        high=(high("Red", pid="r", count=1),),
+        low_priority=(lowp("Yellow", pid="y"),),
+        stale=(stale("Stale", pid="s", age=20),),
+        tooling_gaps=(gap("Gappy", pid="g1", age=200), gap("Aged", pid="g2", age=10)),
+        low_scores=(low_score("Scored", pid="s1"),),
+        clean_projects=("c",),
+        project_names={"c": "Green"},
+    )
+    assert names_of(lines) == ["Red", "Yellow", "Gappy", "Stale", "Aged", "Scored", "Green"]
+
+
+def test_gaps_and_scores_do_not_change_the_high_counts() -> None:
+    lines = lines_of(high=(high(count=2),), tooling_gaps=(gap(),), low_scores=(low_score(),))
+    assert lines[1] == "High problems: 2 in 1 project, closed this week: 0."
+
+
+def test_duplicate_gaps_and_scores_collapse() -> None:
+    (line,) = project_lines(
+        lines_of(tooling_gaps=(gap(), gap()), low_scores=(low_score(), low_score()))
+    )
+    assert "1 tooling gap:" in line
+    assert line.count("tests 42") == 1
+
+
+def test_long_gap_lines_still_split_under_the_message_limit() -> None:
+    gaps = tuple(gap(f"Project {number}", pid=f"p{number}") for number in range(120))
+    messages = render_digest(
+        build_digest(DigestInput(last_poll_at=POLL, max_items=10, tooling_gaps=gaps))
+    )
+    assert len(messages) > 1
+    assert all(telegram_length(message.text) <= TELEGRAM_MAX_CHARS for message in messages)
 
 
 @pytest.mark.parametrize(
