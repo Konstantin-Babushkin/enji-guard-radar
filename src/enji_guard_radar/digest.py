@@ -26,7 +26,9 @@ from enji_guard_radar.messages import (
     telegram_length,
 )
 from enji_guard_radar.model import Alert, AlertKind, Audience, OutboundMessage
+from enji_guard_radar.score_rules import LowScore
 from enji_guard_radar.texts import DEFAULT_LANGUAGE, Language, audit_name, counted, noun, text
+from enji_guard_radar.tooling_rules import ToolingGap
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +46,9 @@ class DigestInput(BaseModel):
     # Open High series of low-priority audit types.
     low_priority: tuple[LowSeries, ...] = ()
     stale: tuple[Alert, ...] = ()
+    # Scores below their threshold and audit types with no recent run (RULE-05 to RULE-07).
+    low_scores: tuple[LowScore, ...] = ()
+    tooling_gaps: tuple[ToolingGap, ...] = ()
     # Only their number reaches the text.
     resolved: tuple[ResolvedItem, ...] = ()
     project_names: Mapping[str, str] = Field(default_factory=dict)
@@ -82,6 +87,8 @@ class _Project:
     low: dict[str, int] = field(default_factory=dict)
     low_ages: list[int] = field(default_factory=list)
     stale: Alert | None = None
+    low_scores: list[LowScore] = field(default_factory=list)
+    gaps: list[ToolingGap] = field(default_factory=list)
 
 
 def _add(counts: dict[str, int], action_key: str, count: int) -> None:
@@ -116,6 +123,10 @@ def _collect(inp: DigestInput) -> dict[str, _Project]:
             message = "digest stale alerts must be STALE or NEVER_RAN"
             raise ValueError(message)
         project(alert.key.project_id, alert.project_name).stale = alert
+    for score in {(s.project_id, s.repo_id, s.action_key): s for s in inp.low_scores}.values():
+        project(score.project_id, score.project_name).low_scores.append(score)
+    for gap in {(g.project_id, g.repo_id, g.action_key): g for g in inp.tooling_gaps}.values():
+        project(gap.project_id, gap.project_name).gaps.append(gap)
     return projects
 
 
@@ -141,12 +152,58 @@ def _stale_state(alert: Alert, language: Language) -> str:
     )
 
 
+def _gaps_clause(gaps: list[ToolingGap], language: Language) -> str:
+    """`2 tooling gaps: dead code, security; never scanned`: the worst audit types, the oldest."""
+    counts: dict[str, int] = {}
+    for gap in gaps:
+        _add(counts, gap.action_key, 1)
+    ages = [gap.age_days for gap in gaps]
+    if any(age is None for age in ages):
+        oldest = text(language, "digest.gap.never")
+    else:
+        days = days_text(max(age for age in ages if age is not None), language=language)
+        oldest = text(language, "digest.gap.last", days=days)
+    return text(
+        language,
+        "digest.project.gaps",
+        gaps=counted(language, "noun.tooling_gap", len(gaps)),
+        audits=_top_audits(counts, language),
+        oldest=oldest,
+    )
+
+
+def _scores_clause(scores: list[LowScore], language: Language) -> str:
+    """`low scores: tests 42 (threshold 60), AI readiness 55 (threshold 70)`, lowest first."""
+    ranked = sorted(scores, key=lambda s: (s.score, s.action_key, s.repo_id))
+    items = ", ".join(
+        text(
+            language,
+            "digest.low_score.item",
+            audit=escape(audit_name(language, item.action_key)),
+            score=item.score,
+            threshold=item.threshold,
+        )
+        for item in ranked
+    )
+    return text(language, "digest.project.low_scores", items=items)
+
+
+def _tooling_clauses(entry: _Project, language: Language) -> list[str]:
+    clauses = []
+    if entry.gaps:
+        clauses.append(_gaps_clause(entry.gaps, language))
+    if entry.low_scores:
+        clauses.append(_scores_clause(entry.low_scores, language))
+    return clauses
+
+
 def _problems(count: int, language: Language) -> str:
     return counted(language, "noun.high_problem", count)
 
 
 def _project_line(entry: _Project, language: Language) -> str:
     name = _name(entry.name, language)
+    extras: list[str] = []
     if entry.high:
         line = text(
             language,
@@ -157,7 +214,6 @@ def _project_line(entry: _Project, language: Language) -> str:
             audits=_top_audits(entry.high, language),
             age=_age(entry.high_ages, language),
         )
-        extras = []
         if entry.low:
             extras.append(text(language, "digest.project.low_extra", count=sum(entry.low.values())))
     elif entry.low:
@@ -170,32 +226,35 @@ def _project_line(entry: _Project, language: Language) -> str:
             audits=_top_audits(entry.low, language),
             age=_age(entry.low_ages, language),
         )
-        extras = []
     else:
-        stale = entry.stale
-        if stale is None:
-            message = "a project line needs open High or a stale alert"
-            raise ValueError(message)
-        return text(
-            language,
-            "digest.project.line_state",
-            marker=text(language, "marker.other"),
-            name=name,
-            state=_stale_state(stale, language),
-        )
+        line = ""
     if entry.stale is not None:
         extras.append(_stale_state(entry.stale, language))
-    return "; ".join([line, *extras])
+    extras.extend(_tooling_clauses(entry, language))
+    if line:
+        return "; ".join([line, *extras])
+    if not extras:
+        message = "a project line needs open High, a stale alert, a tooling gap or a low score"
+        raise ValueError(message)
+    return text(
+        language,
+        "digest.project.line_state",
+        marker=text(language, "marker.other"),
+        name=name,
+        state="; ".join(extras),
+    )
 
 
 def _order(entry: _Project) -> tuple[object, ...]:
-    """Red before low-priority-only before stale-only, then most High, oldest, name."""
+    """Red, low-priority-only, stale-only, then tooling-only; each by most High, oldest, name."""
     if entry.high:
         rank, count, ages = 0, sum(entry.high.values()), entry.high_ages
     elif entry.low:
         rank, count, ages = 1, sum(entry.low.values()), entry.low_ages
+    elif entry.stale:
+        rank, count, ages = 2, 0, [entry.stale.age_days or 0]
     else:
-        rank, count, ages = 2, 0, [entry.stale.age_days or 0] if entry.stale else []
+        rank, count, ages = 3, 0, [gap.age_days or 0 for gap in entry.gaps]
     oldest = max(ages, default=0)
     return (rank, -count, -oldest, clean_name(entry.name).casefold(), entry.project_id)
 

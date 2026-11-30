@@ -92,10 +92,15 @@ def saved_state(tmp_path: Path) -> State:
     return deserialize_state((tmp_path / "state" / "state.json").read_bytes())
 
 
+def has_line_starting(digest: str, prefix: str) -> bool:
+    """A project line may carry tooling-gap clauses after the part under test."""
+    return any(line.startswith(prefix) for line in digest.split("\n"))
+
+
 def assert_security_is_low_only_in_the_digest(tmp_path: Path, transport: FakeTransport) -> None:
     (digest,) = sent_texts(transport)  # one message: the digest; nothing was alerted
     assert digest.startswith("<b>Radar · weekly digest")
-    assert f"🟡 {LOW_SECURITY_LINE}" in digest.split("\n")
+    assert has_line_starting(digest, f"🟡 {LOW_SECURITY_LINE}")
     assert "🔴" not in digest
     state = saved_state(tmp_path)
     assert state.schema_version == 3
@@ -121,14 +126,14 @@ def test_legacy_audit_types_key_gives_the_same_split(
     # The operator's stopgap as it stands (all nine keys, security included): security is high.
     config = config_with(tmp_path / "b", "audit_types", NINE_HIGH_KEYS)
     (digest,) = sent_texts(live_run(tmp_path / "b", config))
-    assert f"🔴 {SECURITY_LINE}" in digest.split("\n")
+    assert has_line_starting(digest, f"🔴 {SECURITY_LINE}")
     assert "low priority" not in digest
 
 
 def test_default_config_digest_has_no_low_block(tmp_path: Path) -> None:
     config = config_with(tmp_path, "high_priority_audit_types", None)
     (digest,) = sent_texts(live_run(tmp_path, config))
-    assert f"🔴 {SECURITY_LINE}" in digest.split("\n")
+    assert has_line_starting(digest, f"🔴 {SECURITY_LINE}")
     assert "low priority" not in digest
     state = saved_state(tmp_path)
     assert [c.key.action_key for c in state.conditions if c.key.level == "high"] == [SECURITY]
