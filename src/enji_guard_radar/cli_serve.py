@@ -6,6 +6,8 @@ A stop request only sets a flag: the run in progress is finished (state writes a
 no new run starts, and the exit code is 0.
 """
 
+from __future__ import annotations
+
 import argparse
 import contextlib
 import logging
@@ -14,7 +16,6 @@ import threading
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 
 from enji_guard_radar.ports import Clock
 from enji_guard_radar.schedule import (
@@ -35,7 +36,7 @@ WAIT_CHUNK_SECONDS = 60.0
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
 
 
-def add_parser(commands: Any) -> None:
+def add_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     parser = commands.add_parser(
         "serve", help="run the radar on the schedule from the config until stopped"
     )

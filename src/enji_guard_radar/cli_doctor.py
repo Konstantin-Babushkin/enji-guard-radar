@@ -5,6 +5,8 @@ no secret. It may refresh the Guard login (through the credential store and its 
 a run would.
 """
 
+from __future__ import annotations
+
 import argparse
 import logging
 import shutil
@@ -13,7 +15,7 @@ import sys
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, TextIO
+from typing import TextIO
 
 from pydantic import SecretStr
 
@@ -68,7 +70,7 @@ DEFAULT_STATE_DIR = "state"
 DEFAULT_ENV_FILE = ".env"
 
 
-def add_parser(commands: Any) -> None:
+def add_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     parser = commands.add_parser(
         "doctor", help="check Guard, Telegram and local setup; changes nothing"
     )
