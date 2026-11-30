@@ -5,13 +5,15 @@ never writes state and never sends a message. The first line says where the sett
 The printed config holds no secret (those live in the env file).
 """
 
+from __future__ import annotations
+
 import argparse
 import logging
 import sys
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path
-from typing import Any, TextIO
+from typing import TextIO
 
 import yaml
 
@@ -30,7 +32,7 @@ DEFAULT_ENV_FILE = ".env"
 YAML_ONLY_SOURCE = "YAML only (sheet disabled)"
 
 
-def add_parser(commands: Any) -> None:
+def add_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     parser = commands.add_parser(
         "effective-config",
         help="print the settings a poll would use (YAML with the Google Sheet over it)",

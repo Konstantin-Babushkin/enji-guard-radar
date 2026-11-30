@@ -6,13 +6,15 @@ three checks of `probe_sanitize` are written, all or nothing: into a temporary s
 that is renamed to `--out` at the end.
 """
 
+from __future__ import annotations
+
 import argparse
 import logging
 import shutil
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, TextIO
+from typing import TextIO
 
 from enji_guard_radar.config import ConfigError, RadarConfig, parse_config
 from enji_guard_radar.guard import ListingOk, ProjectUnknown, fetch_project, list_projects
@@ -38,7 +40,7 @@ EXIT_USAGE = 2
 DIRECTORY_MODE = 0o755
 
 
-def add_parser(commands: Any) -> None:
+def add_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     parser = commands.add_parser(
         "probe",
         help="record sanitized Guard responses as fixtures; read-only; never commits",

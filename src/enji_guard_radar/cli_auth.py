@@ -5,6 +5,8 @@ hidden prompt (never argv, env or a log), the result into the credential file un
 Nothing secret is printed or logged; the authorize URL goes to stdout only.
 """
 
+from __future__ import annotations
+
 import argparse
 import getpass
 import logging
@@ -12,7 +14,7 @@ import secrets
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, TextIO
+from typing import TextIO
 
 from enji_guard_radar.guard_auth import (
     GUARD_PRM_URL,
@@ -54,7 +56,7 @@ class _AbortedError(Exception):
     """The operator pressed Ctrl-C or closed the input at the prompt."""
 
 
-def add_parser(commands: Any) -> None:
+def add_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     auth = commands.add_parser(
         "auth",
         help=(
