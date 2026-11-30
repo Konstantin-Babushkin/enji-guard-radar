@@ -286,3 +286,21 @@ def test_an_unchanged_interval_logs_nothing_extra(
     )
     assert w.poll_times == [at(2), at(3)]
     assert not [line for line in messages(caplog) if "schedule changed" in line]
+
+
+def test_a_poll_that_raises_on_every_slot_is_logged_and_the_loop_continues(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    w = world(at(4, 10), tmp_path, last_poll=at(3, 5))
+    w.codes = [RuntimeError("boom")] * 3
+    w.stop_after_polls = 3
+    w.run()
+    lines = messages(caplog)
+    assert lines.count("serve: run crashed; the loop continues") == 3
+    assert len(w.poll_times) == 3
+    assert [line for line in lines if line.startswith("serve: run finish")] == [
+        "serve: run finish exit=2 duration=0.0s next_slot=2026-11-23T09:00:00Z",
+        "serve: run finish exit=2 duration=0.0s next_slot=2026-11-23T12:00:00Z",
+        "serve: run finish exit=2 duration=0.0s next_slot=2026-11-23T15:00:00Z",
+    ]
+    assert lines[-1] == "serve: stopped"

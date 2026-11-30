@@ -53,12 +53,14 @@ from enji_guard_radar.ledger import (
     DigestRecord,
     EvaluationOutcome,
     Loaded,
+    PollHealth,
     ProjectEvaluation,
     Reconciliation,
     ScoreRecord,
     SeriesHistory,
     SeriesKey,
     State,
+    StateLoad,
     StateStore,
     ToolingRecord,
     append_resolved,
@@ -78,6 +80,7 @@ from enji_guard_radar.ports import (
     Clock,
     Delivered,
     DeliveryError,
+    GuardFailure,
     GuardTools,
     NotDelivered,
     Notifier,
@@ -278,19 +281,60 @@ def run_once(deps: Deps) -> RunReport:
         if not acquired:
             logger.info("another radar run holds the state lock; exiting without doing anything")
             return _empty_report(now, RunOutcome.LOCKED)
-        resolution = deps.sheet.resolve(deps.config, now) if deps.sheet is not None else None
-        run_deps = deps if resolution is None else replace(deps, config=resolution.config)
-        report = _run_locked(run_deps, now)
-        if resolution is not None and deps.sheet is not None:
-            _send_sheet_ops(run_deps, deps.sheet, resolution, now)
+        health_at_start: PollHealth | None = None
+        try:
+            load = deps.store.load()
+            health_at_start = load.state.health if isinstance(load, Loaded) else PollHealth()
+            resolution = deps.sheet.resolve(deps.config, now) if deps.sheet is not None else None
+            run_deps = deps if resolution is None else replace(deps, config=resolution.config)
+            report = _run_locked(run_deps, now, load)
+            if resolution is not None and deps.sheet is not None:
+                _send_sheet_ops(run_deps, deps.sheet, resolution, now)
+        except Exception:
+            _count_crashed_run(deps, health_at_start, now)
+            raise
         source = ConfigSource.YAML_ONLY if resolution is None else resolution.source
         return report.model_copy(
             update={"effective_config": run_deps.config, "config_source": source}
         )
 
 
-def _run_locked(deps: Deps, now: datetime) -> RunReport:
-    load = deps.store.load()
+def _count_crashed_run(deps: Deps, health_at_start: PollHealth | None, now: datetime) -> None:
+    """Count a run that raised as one failed poll, so the outage alert can fire (OPS-02).
+
+    The count builds on the health the run started with, not on what the run saved: a run that
+    read Guard fine saves a good poll first, which would reset the streak on every crash.
+    A run that already counted its own failed poll is not counted twice.
+    Best-effort, on the crash path: it logs and never raises. A corrupt state is left alone
+    (the next run halts on it and tells the ops chat itself). Call with the state lock held.
+    """
+    if health_at_start is None:
+        logger.error("crashed run not counted: the state could not be read at the start of the run")
+        return
+    try:
+        load = deps.store.load()
+        if isinstance(load, Corrupt):
+            logger.error("crashed run not counted: state is corrupt (%s)", load.reason)
+            return
+        state = load.state if isinstance(load, Loaded) else State.empty()
+        if state.health.consecutive_failures > health_at_start.consecutive_failures:
+            logger.info("crashed run not counted again: the run already counted a failed poll")
+            return
+        step = advance_health(
+            health_at_start,
+            PollFailed(cause=GuardFailure.CRASH),
+            now,
+            failures_before_alert=deps.config.ops.failures_before_alert,
+        )
+        state = state.model_copy(update={"health": step.health})
+        _log_poll(step.health.consecutive_failures, True, GuardFailure.CRASH.value)
+        deps.store.save(state)
+        _send_ops_action(deps, state, step.action, now)
+    except Exception:
+        logger.exception("crashed run not counted: recording the failure raised")
+
+
+def _run_locked(deps: Deps, now: datetime, load: StateLoad) -> RunReport:
     if isinstance(load, Corrupt):
         return _halt(deps, now, load)
     if isinstance(load, Loaded):

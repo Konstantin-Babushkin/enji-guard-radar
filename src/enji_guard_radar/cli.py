@@ -23,7 +23,13 @@ from enji_guard_radar.ledger import StateStore
 from enji_guard_radar.mcp_guard import open_guard
 from enji_guard_radar.messages import render_alert
 from enji_guard_radar.model import Audience, OutboundMessage
-from enji_guard_radar.pipeline import Deps, DigestStatus, ProjectStatus, RunReport, run_once
+from enji_guard_radar.pipeline import (
+    Deps,
+    DigestStatus,
+    ProjectStatus,
+    RunReport,
+    run_once,
+)
 from enji_guard_radar.poll_cost import CountingGuardTools, format_poll_cost
 from enji_guard_radar.ports import (
     Clock,
