@@ -168,8 +168,13 @@ For P projects, R repos and K audit types of interest the minimum is
 report reads only when a new completed run appears. `list_audit_runs` is
 documented as bounded because it delegates to Fleet. Use `content_version` and
 the newest `task_id` per `(repo, action_key)` to skip unchanged reports.
-Rate limits are not documented. **ASSUMPTION:** a poll of this size is fine;
-measure it before the timer is enabled.
+Rate limits are not documented, but Guard answers HTTP 429 with `Retry-After`. The
+client honours it: it waits `min(Retry-After, 60 s)` (exponential backoff with jitter
+when the header is missing) and retries, 3 attempts per call, never past the 600 s run
+budget; then the call fails as unavailable. **ASSUMPTION:** whether Guard also reports
+rate limits inside tool errors (`is_error`) is unverified; those are not retried, and
+the client logs only their tool name, text length and hash so a real run can tell.
+Measure a poll's cost before the timer is enabled.
 
 ## Phase 3 additions
 

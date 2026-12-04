@@ -25,7 +25,13 @@ from enji_guard_radar.cli import PrintNotifier, read_config
 from enji_guard_radar.fixture_source import FixtureGuardTools
 from enji_guard_radar.guard_auth import GUARD_MCP_URL, auth_failure_text
 from enji_guard_radar.guard_credentials import CredentialStore
-from enji_guard_radar.mcp_guard import McpGuardTools, classify_status, extract_result, open_guard
+from enji_guard_radar.mcp_guard import (
+    McpGuardTools,
+    classify_status,
+    extract_result,
+    open_guard,
+    parse_retry_after,
+)
 from enji_guard_radar.pipeline import Deps, RunReport, run_once
 from enji_guard_radar.ports import (
     AuthFailureKind,
@@ -172,7 +178,10 @@ class Wire:
 
 def open_over(wire: Wire, source: RecordingSource | None = None) -> McpGuardTools:
     adapter = McpGuardTools.for_url(
-        URL, source or RecordingSource(), http_transport=httpx2.MockTransport(wire)
+        URL,
+        source or RecordingSource(),
+        http_transport=httpx2.MockTransport(wire),
+        sleep=lambda _seconds: None,  # a 429 here is retried; no test waits for real
     )
     with adapter:  # pragma: no cover - every caller expects the entry to fail
         pass
@@ -665,3 +674,234 @@ class FailingCallClient:
 
     async def call_tool(self, name: str, arguments: dict[str, str]) -> None:
         raise self._failure
+
+
+# --- rate limits: HTTP 429 + Retry-After ---------------------------------------------------------
+
+HTTP_NOW = datetime(2026, 11, 17, 12, 0, 0, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, None),
+        ("", None),
+        ("   ", None),
+        ("0", 0.0),
+        ("5", 5.0),
+        (" 12 ", 12.0),
+        ("Tue, 17 Nov 2026 12:00:30 GMT", 30.0),
+        ("Tue, 17 Nov 2026 11:00:00 GMT", 0.0),  # a date in the past is no wait at all
+        ("Tue, 17 Nov 2026 12:00:30 -0000", 30.0),  # no zone: read as UTC
+        ("soon", None),
+        ("1.5", None),
+        ("-5", None),
+        ("²", None),
+        ("99999999999999999999999999", 86400.0),
+        ("Wed, 31 Dec 9999 23:59:59 GMT", 86400.0),
+    ],
+)
+def test_parse_retry_after_table(value: str | None, expected: float | None) -> None:
+    assert parse_retry_after(value, HTTP_NOW) == expected
+
+
+class RateLimitedWire(HandshakeWire):
+    """The handshake wire whose tools/call answers follow a script: a status or a 200 result."""
+
+    def __init__(self, *answers: tuple[int | Exception, dict[str, str]]) -> None:
+        super().__init__()
+        self._answers = list(answers)
+        self.calls = 0
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        message = json.loads(request.content) if request.method == "POST" else {}
+        if message.get("method") != "tools/call":
+            return super().__call__(request)
+        self.calls += 1
+        status, headers = self._answers.pop(0) if len(self._answers) > 1 else self._answers[0]
+        if isinstance(status, Exception):
+            raise status
+        if status != 200:
+            return httpx2.Response(status, headers=headers, text=SERVER_SECRET)
+        result = {"content": [{"type": "text", "text": '{"projects": []}'}], "isError": False}
+        return httpx2.Response(200, json={"jsonrpc": "2.0", "id": message["id"], "result": result})
+
+
+class Waits:
+    """A fake clock and sleeper: sleeping advances the clock and is recorded; nothing waits."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+        self.slept: list[float] = []
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.now += seconds
+
+
+def rate_limited_adapter(
+    wire: RateLimitedWire, waits: Waits, *, budget_s: float = 600.0
+) -> McpGuardTools:
+    return McpGuardTools.for_url(
+        URL,
+        RecordingSource(),
+        http_transport=httpx2.MockTransport(wire),
+        run_budget_s=budget_s,
+        monotonic=waits.monotonic,
+        sleep=waits.sleep,
+        wall_clock=lambda: HTTP_NOW,
+        jitter=lambda: 0.0,
+    )
+
+
+def test_a_429_with_retry_after_waits_that_long_then_succeeds(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    wire, waits = RateLimitedWire((429, {"Retry-After": "7"}), (200, {})), Waits()
+    with rate_limited_adapter(wire, waits) as adapter:
+        assert adapter.call("list_projects", {}) == {"projects": []}
+    assert waits.slept == [7.0]
+    assert wire.calls == 2
+    lines = [r.getMessage() for r in caplog.records if r.name.startswith("enji_guard_radar")]
+    assert [line for line in lines if "answered 429" in line] == [
+        "guard answered 429 on list_projects: retry-after 7.0 s, attempt 1 of 3"
+    ]
+    assert [line for line in lines if "waiting" in line] == [
+        "guard rate limit: waiting 7.0 s before retrying list_projects"
+    ]
+    assert not [line for line in lines if "exhausted" in line]
+    assert not any(leak in line for line in lines for leak in LEAKS)
+
+
+def test_a_429_with_an_http_date_waits_until_that_date() -> None:
+    date = "Tue, 17 Nov 2026 12:00:09 GMT"
+    wire, waits = RateLimitedWire((429, {"Retry-After": date}), (200, {})), Waits()
+    with rate_limited_adapter(wire, waits) as adapter:
+        adapter.call("list_projects", {})
+    assert waits.slept == [9.0]
+
+
+def test_a_retry_after_above_the_cap_waits_the_cap() -> None:
+    wire, waits = RateLimitedWire((429, {"Retry-After": "3600"}), (200, {})), Waits()
+    with rate_limited_adapter(wire, waits) as adapter:
+        adapter.call("list_projects", {})
+    assert waits.slept == [60.0]
+
+
+def test_a_429_without_retry_after_backs_off_exponentially_then_gives_up(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    wire, waits = RateLimitedWire((429, {})), Waits()
+    with rate_limited_adapter(wire, waits) as adapter, pytest.raises(GuardCallError) as raised:
+        adapter.call("list_projects", {})
+    assert str(raised.value) == "Guard unavailable (HTTP 429)"
+    assert raised.value.cause is GuardFailure.UNAVAILABLE
+    assert wire.calls == 3
+    assert waits.slept == [2.0, 4.0]
+    lines = [r.getMessage() for r in caplog.records if r.name.startswith("enji_guard_radar")]
+    assert [line for line in lines if "exhausted" in line] == [
+        "guard rate limit: retries exhausted on list_projects after 3 attempts"
+    ]
+    assert_nothing_leaks(raised.value, caplog)
+
+
+def test_backoff_jitter_stretches_the_wait_but_never_past_the_cap() -> None:
+    wire, waits = RateLimitedWire((429, {}), (200, {})), Waits()
+    adapter = rate_limited_adapter(wire, waits)
+    adapter._jitter = lambda: 0.5
+    with adapter:
+        adapter.call("list_projects", {})
+    assert waits.slept == [3.0]
+
+
+def test_a_wait_that_would_pass_the_run_budget_is_not_slept() -> None:
+    wire, waits = RateLimitedWire((429, {"Retry-After": "30"})), Waits()
+    with (
+        rate_limited_adapter(wire, waits, budget_s=40.0) as adapter,
+        pytest.raises(GuardCallError) as raised,
+    ):
+        adapter.call("list_projects", {})
+    assert str(raised.value) == "Guard unavailable (HTTP 429)"
+    # The first 30 s wait fits in 40 s; the second would end at 60 s, so it is never started.
+    assert waits.slept == [30.0]
+    assert waits.now - 1000.0 <= 40.0
+    assert wire.calls == 2
+
+
+@pytest.mark.parametrize(
+    ("answer", "text"),
+    [
+        (500, "Guard unavailable (HTTP 500)"),
+        (502, "Guard unavailable (HTTP 502)"),
+        (503, "Guard unavailable (HTTP 503)"),
+    ],
+)
+def test_other_http_errors_are_not_retried(answer: int, text: str) -> None:
+    wire, waits = RateLimitedWire((answer, {"Retry-After": "5"})), Waits()
+    with rate_limited_adapter(wire, waits) as adapter, pytest.raises(GuardCallError) as raised:
+        adapter.call("list_projects", {})
+    assert str(raised.value) == text
+    assert wire.calls == 1
+    assert waits.slept == []
+
+
+class CountingFailingClient(FailingCallClient):
+    def __init__(self, failure: Exception) -> None:
+        super().__init__(failure)
+        self.calls = 0
+
+    async def call_tool(self, name: str, arguments: dict[str, str]) -> None:
+        self.calls += 1
+        await super().call_tool(name, arguments)
+
+
+@pytest.mark.parametrize(
+    ("failure", "text"),
+    [
+        (httpx2.ReadTimeout("slow"), "Guard unreachable (timeout)"),
+        (httpx2.ConnectTimeout("slow"), "Guard unreachable (timeout)"),
+        (httpx2.ConnectError("refused"), "Guard unreachable (network)"),
+    ],
+)
+def test_timeouts_and_network_errors_are_not_retried(failure: Exception, text: str) -> None:
+    waits = Waits()
+    fake = FakeGuard()
+    with McpGuardTools(lambda: Client(fake.server), sleep=waits.sleep) as adapter:
+        client = CountingFailingClient(failure)
+        adapter._client = client  # type: ignore[assignment]
+        with pytest.raises(GuardCallError) as raised:
+            adapter.call("list_projects", {})
+    assert str(raised.value) == text
+    assert client.calls == 1
+    assert waits.slept == []
+
+
+def test_a_tool_error_logs_its_length_and_hash_never_its_text_and_is_not_retried(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    server = MCPServer("failing-guard")
+    tool_text = "rate limit: retry in 5 s"
+
+    @server.tool(name="list_projects")
+    def list_projects() -> dict[str, Any]:
+        raise ToolError(tool_text)
+
+    caplog.set_level(logging.DEBUG)
+    waits = Waits()
+    with (
+        McpGuardTools(lambda: Client(server), sleep=waits.sleep) as adapter,
+        pytest.raises(GuardCallError),
+    ):
+        adapter.call("list_projects", {})
+    lines = [r.getMessage() for r in caplog.records if r.name.startswith("enji_guard_radar")]
+    logged = [line for line in lines if "returned an error" in line]
+    assert len(logged) == 1
+    assert logged[0].startswith("guard tool list_projects returned an error: ")
+    assert " chars, sha256 " in logged[0]
+    assert "retry in 5 s" not in "".join(lines)
+    assert waits.slept == []
