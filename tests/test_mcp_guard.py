@@ -178,7 +178,10 @@ class Wire:
 
 def open_over(wire: Wire, source: RecordingSource | None = None) -> McpGuardTools:
     adapter = McpGuardTools.for_url(
-        URL, source or RecordingSource(), http_transport=httpx2.MockTransport(wire)
+        URL,
+        source or RecordingSource(),
+        http_transport=httpx2.MockTransport(wire),
+        sleep=lambda _seconds: None,  # a 429 here is retried; no test waits for real
     )
     with adapter:  # pragma: no cover - every caller expects the entry to fail
         pass
@@ -705,7 +708,7 @@ def test_parse_retry_after_table(value: str | None, expected: float | None) -> N
 class RateLimitedWire(HandshakeWire):
     """The handshake wire whose tools/call answers follow a script: a status or a 200 result."""
 
-    def __init__(self, *answers: tuple[int, dict[str, str]]) -> None:
+    def __init__(self, *answers: tuple[int | Exception, dict[str, str]]) -> None:
         super().__init__()
         self._answers = list(answers)
         self.calls = 0
@@ -716,6 +719,8 @@ class RateLimitedWire(HandshakeWire):
             return super().__call__(request)
         self.calls += 1
         status, headers = self._answers.pop(0) if len(self._answers) > 1 else self._answers[0]
+        if isinstance(status, Exception):
+            raise status
         if status != 200:
             return httpx2.Response(status, headers=headers, text=SERVER_SECRET)
         result = {"content": [{"type": "text", "text": '{"projects": []}'}], "isError": False}
@@ -828,12 +833,51 @@ def test_a_wait_that_would_pass_the_run_budget_is_not_slept() -> None:
     assert wire.calls == 2
 
 
-def test_other_errors_are_not_retried() -> None:
-    wire, waits = RateLimitedWire((503, {"Retry-After": "5"})), Waits()
+@pytest.mark.parametrize(
+    ("answer", "text"),
+    [
+        (500, "Guard unavailable (HTTP 500)"),
+        (502, "Guard unavailable (HTTP 502)"),
+        (503, "Guard unavailable (HTTP 503)"),
+    ],
+)
+def test_other_http_errors_are_not_retried(answer: int, text: str) -> None:
+    wire, waits = RateLimitedWire((answer, {"Retry-After": "5"})), Waits()
     with rate_limited_adapter(wire, waits) as adapter, pytest.raises(GuardCallError) as raised:
         adapter.call("list_projects", {})
-    assert str(raised.value) == "Guard unavailable (HTTP 503)"
+    assert str(raised.value) == text
     assert wire.calls == 1
+    assert waits.slept == []
+
+
+class CountingFailingClient(FailingCallClient):
+    def __init__(self, failure: Exception) -> None:
+        super().__init__(failure)
+        self.calls = 0
+
+    async def call_tool(self, name: str, arguments: dict[str, str]) -> None:
+        self.calls += 1
+        await super().call_tool(name, arguments)
+
+
+@pytest.mark.parametrize(
+    ("failure", "text"),
+    [
+        (httpx2.ReadTimeout("slow"), "Guard unreachable (timeout)"),
+        (httpx2.ConnectTimeout("slow"), "Guard unreachable (timeout)"),
+        (httpx2.ConnectError("refused"), "Guard unreachable (network)"),
+    ],
+)
+def test_timeouts_and_network_errors_are_not_retried(failure: Exception, text: str) -> None:
+    waits = Waits()
+    fake = FakeGuard()
+    with McpGuardTools(lambda: Client(fake.server), sleep=waits.sleep) as adapter:
+        client = CountingFailingClient(failure)
+        adapter._client = client  # type: ignore[assignment]
+        with pytest.raises(GuardCallError) as raised:
+            adapter.call("list_projects", {})
+    assert str(raised.value) == text
+    assert client.calls == 1
     assert waits.slept == []
 
 
